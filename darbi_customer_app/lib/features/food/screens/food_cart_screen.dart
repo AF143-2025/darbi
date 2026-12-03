@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../core/models/order_model.dart';
 import '../../../core/models/shop_model.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/widgets/darbi_app_bar.dart';
 import '../../../core/widgets/darbi_button.dart';
 import '../../../core/widgets/darbi_card.dart';
@@ -31,6 +33,8 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
   String _paymentMethod = 'cash';
   final _couponController = TextEditingController();
   final _addressController = TextEditingController();
+  double _deliveryLat = LocationService.baghdadCenterLat;
+  double _deliveryLng = LocationService.baghdadCenterLng;
   double _discountAmount = 0.0;
   String? _appliedCoupon;
   bool _submitting = false;
@@ -46,9 +50,22 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
     try {
       final list = await _apiClient.getAddresses();
       if (mounted && list.isNotEmpty && _addressController.text.isEmpty) {
-        setState(() => _addressController.text = list.first.address);
+        setState(() {
+          _addressController.text = list.first.address;
+          _deliveryLat = list.first.lat;
+          _deliveryLng = list.first.lng;
+        });
+        return;
       }
     } catch (_) {}
+
+    final loc = await LocationService.getCurrentLocation();
+    if (mounted && loc.hasCoordinates) {
+      setState(() {
+        _deliveryLat = loc.lat!;
+        _deliveryLng = loc.lng!;
+      });
+    }
   }
 
   @override
@@ -103,13 +120,33 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
             .map((e) => {'product_id': e.key.id, 'quantity': e.value})
             .toList(),
         deliveryAddress: _addressController.text.trim(),
+        deliveryLat: _deliveryLat,
+        deliveryLng: _deliveryLng,
         paymentMethod: _paymentMethod,
         couponCode: _appliedCoupon,
       );
+      final resolvedOrder = order.shopName.isNotEmpty
+          ? order
+          : OrderModel(
+              id: order.id,
+              orderNumber: order.orderNumber,
+              orderType: widget.shop.type,
+              status: order.status,
+              shopName: widget.shop.nameAr,
+              shopLogo: widget.shop.logoUrl,
+              deliveryAddress: _addressController.text.trim(),
+              subtotal: _subtotal,
+              deliveryFee: _deliveryFee,
+              totalAmount: order.totalAmount > 0 ? order.totalAmount : _total,
+              currency: order.currency,
+              estimatedDeliveryMins: order.estimatedDeliveryMins,
+              items: order.items,
+              createdAt: order.createdAt,
+            );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => FoodOrderTrackingScreen(order: order),
+          builder: (_) => FoodOrderTrackingScreen(order: resolvedOrder),
         ),
       );
     } on ApiException catch (e) {

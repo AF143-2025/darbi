@@ -14,7 +14,7 @@ class DeliveryPackageModel {
   final String currency;
   final String? createdAt;
 
-  DeliveryPackageModel({
+  const DeliveryPackageModel({
     required this.id,
     required this.trackingNumber,
     required this.status,
@@ -32,26 +32,28 @@ class DeliveryPackageModel {
   });
 
   factory DeliveryPackageModel.fromJson(Map<String, dynamic> json) {
-    var sender = json['sender'] ?? {};
-    var recipient = json['recipient'] ?? {};
+    final sender = json['sender'] is Map ? json['sender'] as Map : const {};
+    final recipient = json['recipient'] is Map ? json['recipient'] as Map : const {};
 
     return DeliveryPackageModel(
-      id: json['id'] ?? 0,
-      trackingNumber: json['tracking_number'] ?? '',
-      status: json['status'] ?? 'pending',
-      senderName: sender['name'] ?? json['sender_name'] ?? '',
-      senderPhone: sender['phone'] ?? json['sender_phone'] ?? '',
-      pickupAddress: json['pickup_address'] ?? '',
-      recipientName: recipient['name'] ?? json['recipient_name'] ?? '',
-      recipientPhone: recipient['phone'] ?? json['recipient_phone'] ?? '',
-      dropoffAddress: json['dropoff_address'] ?? '',
-      packageType: json['package_type'] ?? 'small_box',
-      isFragile: json['is_fragile'] ?? false,
+      id: (json['id'] ?? json['package_id'] ?? 0) is num
+          ? ((json['id'] ?? json['package_id'] ?? 0) as num).toInt()
+          : 0,
+      trackingNumber: (json['tracking_number'] ?? '').toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      senderName: (sender['name'] ?? json['sender_name'] ?? '').toString(),
+      senderPhone: (sender['phone'] ?? json['sender_phone'] ?? '').toString(),
+      pickupAddress: (json['pickup_address'] ?? '').toString(),
+      recipientName: (recipient['name'] ?? json['recipient_name'] ?? '').toString(),
+      recipientPhone: (recipient['phone'] ?? json['recipient_phone'] ?? '').toString(),
+      dropoffAddress: (json['dropoff_address'] ?? '').toString(),
+      packageType: (json['package_type'] ?? 'small_box').toString(),
+      isFragile: json['is_fragile'] == true || json['is_fragile'] == 1,
       deliveryFee: (json['delivery_fee'] is num)
           ? (json['delivery_fee'] as num).toDouble()
-          : (json['fare'] is num ? (json['fare'] as num).toDouble() : 3500.0),
-      currency: json['currency'] ?? 'IQD',
-      createdAt: json['created_at'],
+          : (json['fare'] is num ? (json['fare'] as num).toDouble() : 0.0),
+      currency: (json['currency'] ?? 'IQD').toString(),
+      createdAt: json['created_at']?.toString(),
     );
   }
 }

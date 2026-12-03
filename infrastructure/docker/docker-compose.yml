@@ -1,0 +1,62 @@
+# Target Enterprise Stack Template (PostgreSQL 16 + Redis 7 + FastAPI/DARBI API + Worker)
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: darbi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-darbi}
+      POSTGRES_USER: ${POSTGRES_USER:-darbi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_prod}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-darbi} -d ${POSTGRES_DB:-darbi}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: darbi-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+    container_name: darbi-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DARBI_ENV: ${DARBI_ENV:-staging}
+      DARBI_OTP_PEPPER: ${DARBI_OTP_PEPPER:?set-strong-pepper}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-darbi}:${POSTGRES_PASSWORD:-change_me_in_prod}@postgres:5432/${POSTGRES_DB:-darbi}
+      REDIS_URL: redis://redis:6379/0
+      DARBI_DB_PATH: /app/data/darbi.db
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+    ports:
+      - "8085:8085"
+    volumes:
+      - sqlite_data:/app/data
+      - backups_data:/app/backups
+    # Target Phase 5 ASGI override:
+    # command: ["uvicorn", "darbi_api.app.main:app", "--host", "0.0.0.0", "--port", "8085", "--workers", "2"]
+
+volumes:
+  pg_data:
+  redis_data:
+  sqlite_data:
+  backups_data:

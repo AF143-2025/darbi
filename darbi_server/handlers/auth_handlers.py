@@ -8,18 +8,23 @@ from typing import Any
 
 from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS
 from ..db import get_setting, log_audit, write_tx
-from ..events import BROKER
-from ..http_utils import ApiError, extract_bearer_token, ok
+from ..events import BROKER, TICKET_MANAGER
+from ..http_utils import ApiError, extract_bearer_token, ok, parse_int, require_auth, validate_document_url
 from ..pricing import ensure_wallet
 from ..security import (
+    RATE_LIMITER,
+    consume_registration_grant,
     generate_otp_code,
     hash_otp,
     issue_auth_token,
+    issue_registration_grant,
     normalize_iraqi_phone,
     parse_iso,
     revoke_token,
     utc_now,
     utc_now_iso,
+    validate_registration_grant,
+    verify_otp_hash,
     verify_password,
 )
 from ..serializers import create_notification, format_captain, format_user_summary
@@ -95,8 +100,7 @@ def _verify_otp_row(conn: sqlite3.Connection, phone: str, otp: str, role: str) -
     if int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
         raise ApiError(429, "تم استنفاد محاولات التحقق، يرجى طلب رمز جديد")
 
-    expected = hash_otp(phone, role, otp)
-    if expected != row["code_hash"]:
+    if not verify_otp_hash(phone, role, otp, row["code_hash"]):
         with write_tx(conn):
             conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
         raise ApiError(400, "رمز التحقق غير صحيح، يرجى المحاولة مرة أخرى")
@@ -171,11 +175,13 @@ def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) ->
 
     user = conn.execute("SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL", (phone,)).fetchone()
     if not user:
+        with write_tx(conn):
+            reg_token = issue_registration_grant(conn, phone, "captain", ttl_seconds=900)
         return 404, {
             "success": False,
             "code": "CAPTAIN_NOT_REGISTERED",
             "message": "رقم الهاتف غير مسجل ككابتن، يرجى إكمال استمارة تسجيل الكابتن",
-            "data": {"phone": phone, "needs_registration": True},
+            "data": {"phone": phone, "needs_registration": True, "registration_token": reg_token},
         }
     if user["role"] != "captain":
         raise ApiError(403, "رقم الهاتف مسجل لدور مختلف في المنصة")
@@ -184,7 +190,14 @@ def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) ->
 
     cap = conn.execute("SELECT * FROM captains WHERE user_id = ?", (user["id"],)).fetchone()
     if not cap:
-        raise ApiError(404, "ملف الكابتن غير مكتمل، يرجى إكمال التسجيل", code="CAPTAIN_NOT_REGISTERED", data={"phone": phone, "needs_registration": True})
+        with write_tx(conn):
+            reg_token = issue_registration_grant(conn, phone, "captain", ttl_seconds=900)
+        raise ApiError(
+            404,
+            "ملف الكابتن غير مكتمل، يرجى إكمال التسجيل",
+            code="CAPTAIN_NOT_REGISTERED",
+            data={"phone": phone, "needs_registration": True, "registration_token": reg_token},
+        )
 
     with write_tx(conn):
         ensure_wallet(conn, int(user["id"]))
@@ -206,18 +219,21 @@ def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> t
     if not phone:
         raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح")
 
-    if body.get("otp"):
-        _verify_otp_row(conn, phone, str(body.get("otp")).strip(), "captain")
+    otp_code = str(body.get("otp") or "").strip()
+    reg_token = str(body.get("registration_token") or "").strip()
+    if not otp_code and not reg_token:
+        raise ApiError(422, "يرجى التحقق من رقم الهاتف عبر رمز OTP أو إرفاق registration_token صالح")
 
     veh = body.get("vehicle") if isinstance(body.get("vehicle"), dict) else {}
-    cat_id = body.get("vehicle_category_id") or veh.get("vehicle_category_id")
+    raw_cat_id = body.get("vehicle_category_id") or veh.get("vehicle_category_id")
+    cat_id: int | None = parse_int(raw_cat_id, "فئة المركبة", 1) if raw_cat_id is not None and str(raw_cat_id).strip() != "" else None
     cat_code = body.get("category_code") or veh.get("category_code")
     if not cat_id and cat_code:
         cat_row = conn.execute("SELECT id FROM vehicle_categories WHERE code = ?", (str(cat_code),)).fetchone()
-        cat_id = cat_row["id"] if cat_row else None
+        cat_id = int(cat_row["id"]) if cat_row else None
     if not cat_id:
         cat_row = conn.execute("SELECT id FROM vehicle_categories WHERE is_active = 1 ORDER BY sort_order LIMIT 1").fetchone()
-        cat_id = cat_row["id"] if cat_row else None
+        cat_id = int(cat_row["id"]) if cat_row else None
 
     cat_exists = conn.execute("SELECT id FROM vehicle_categories WHERE id = ?", (cat_id,)).fetchone()
     if not cat_exists:
@@ -229,18 +245,18 @@ def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> t
     color = str(body.get("color") or veh.get("color") or "أبيض").strip()
     plate_letter = str(body.get("plate_letter") or veh.get("plate_letter") or "").strip() or None
     plate_gov = str(body.get("plate_governorate") or veh.get("plate_governorate") or "بغداد").strip()
-    try:
-        year = int(body.get("year") or veh.get("year") or 2022)
-    except (TypeError, ValueError) as exc:
-        raise ApiError(422, "سنة الصنع غير صالحة") from exc
+    raw_year = body.get("year") or veh.get("year") or 2022
+    year = parse_int(raw_year, "سنة الصنع", 1980, 2035)
 
     if not make or not model or not plate_number:
         raise ApiError(422, "يرجى إدخال نوع المركبة وموديلها ورقم اللوحة")
 
-    city_id = body.get("city_id")
-    if not city_id:
+    raw_city_id = body.get("city_id")
+    if raw_city_id is not None and str(raw_city_id).strip() != "":
+        city_id: int | None = parse_int(raw_city_id, "المدينة", 1)
+    else:
         c_row = conn.execute("SELECT id FROM cities WHERE name_en = 'Baghdad'").fetchone()
-        city_id = c_row["id"] if c_row else None
+        city_id = int(c_row["id"]) if c_row else None
 
     raw_docs = body.get("documents")
     doc_items: list[tuple[str, str]] = []
@@ -248,23 +264,28 @@ def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> t
     if isinstance(raw_docs, list):
         for item in raw_docs:
             if isinstance(item, dict) and item.get("doc_type") in allowed_doc_types and item.get("file_url"):
-                url = str(item["file_url"])
-                if len(url) > 2_000_000:
-                    raise ApiError(422, "حجم ملف الوثيقة يتجاوز الحد المسموح")
+                url = validate_document_url(item["file_url"])
                 doc_items.append((item["doc_type"], url))
     elif isinstance(raw_docs, dict):
         for k, v in raw_docs.items():
             if k in allowed_doc_types and v:
-                url = str(v)
-                if len(url) > 2_000_000:
-                    raise ApiError(422, "حجم ملف الوثيقة يتجاوز الحد المسموح")
+                url = validate_document_url(v)
                 doc_items.append((k, url))
+
+    # Verify phone proof (OTP or unused single-use registration_token) before creating account
+    if otp_code:
+        _verify_otp_row(conn, phone, otp_code, "captain")
+    elif not validate_registration_grant(conn, phone, reg_token, "captain"):
+        raise ApiError(422, "رمز التسجيل غير صالح أو منتهي الصلاحية، يرجى إعادة التحقق من OTP")
 
     now = utc_now_iso()
     with write_tx(conn):
         existing = conn.execute("SELECT id, role FROM users WHERE phone = ? AND deleted_at IS NULL", (phone,)).fetchone()
         if existing:
             raise ApiError(409, "رقم الهاتف مسجل مسبقاً في المنصة")
+        if not otp_code:
+            if not consume_registration_grant(conn, phone, reg_token, "captain"):
+                raise ApiError(422, "تم استخدام رمز التسجيل مسبقاً أو انتهت صلاحيته")
 
         cur_u = conn.execute(
             """
@@ -348,20 +369,42 @@ def _issue_admin_session(conn: sqlite3.Connection, user: sqlite3.Row, audit_acti
     }, message)
 
 
-def handle_admin_login(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def handle_admin_login(conn: sqlite3.Connection, body: dict[str, Any], client_ip: str = "127.0.0.1") -> tuple[int, dict[str, Any]]:
     email = str(body.get("email", "")).strip().lower()
     password = str(body.get("password", ""))
     if not email or not password:
         raise ApiError(422, "البريد الإلكتروني وكلمة المرور مطلوبان")
+
+    fail_key = f"admin_login_fail:{client_ip}:{email}"
+    retry = RATE_LIMITER.is_limited(fail_key, limit=5, window_seconds=300)
+    if retry is not None:
+        raise ApiError(
+            429,
+            "تم تجاوز عدد محاولات تسجيل الدخول الفاشلة، يرجى الانتظار",
+            code="RATE_LIMITED",
+            data={"retry_after": retry},
+        )
 
     user = conn.execute(
         "SELECT * FROM users WHERE LOWER(email) = ? AND role IN ('admin', 'dispatcher') AND deleted_at IS NULL",
         (email,),
     ).fetchone()
     if not user or not verify_password(password, user["password_hash"]):
+        RATE_LIMITER.record(fail_key, window_seconds=300)
         raise ApiError(401, "بيانات الدخول غير صحيحة")
 
+    RATE_LIMITER.clear(fail_key)
     return _issue_admin_session(conn, user, "admin.login", "تم تسجيل دخول الإدارة بنجاح")
+
+
+def handle_issue_sse_ticket(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
+    user = require_auth(conn, headers)
+    cap_id = None
+    if user["role"] == "captain":
+        cap = conn.execute("SELECT id FROM captains WHERE user_id = ?", (user["id"],)).fetchone()
+        cap_id = int(cap["id"]) if cap else None
+    ticket, expires_in = TICKET_MANAGER.issue(int(user["id"]), user["role"], captain_id=cap_id)
+    return ok({"ticket": ticket, "expires_in_seconds": expires_in})
 
 
 def handle_admin_demo_login(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:

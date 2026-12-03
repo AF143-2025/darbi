@@ -10,9 +10,10 @@ from ..config import ACTIVE_TRIP_STATUSES, ALLOWED_GATEWAYS, ALLOWED_PAYMENT_MET
 from ..db import get_setting, log_audit, write_tx
 from ..dispatch import find_nearby_captains
 from ..events import BROKER
-from ..http_utils import ApiError, ok, parse_positive_float, require_auth, validate_lat_lng
+from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, validate_lat_lng
 from ..maps import compute_route
 from ..pricing import (
+    calculate_commission_split,
     calculate_delivery_fare,
     calculate_taxi_fare,
     ensure_wallet,
@@ -171,6 +172,49 @@ def handle_create_address(conn: sqlite3.Connection, headers: Any, body: dict[str
     return ok(dict(row), "تم حفظ العنوان بنجاح", status=201)
 
 
+def handle_update_address(conn: sqlite3.Connection, headers: Any, addr_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    user = require_auth(conn, headers, "customer")
+    uid = int(user["id"])
+    with write_tx(conn):
+        existing = conn.execute("SELECT * FROM saved_addresses WHERE id = ? AND user_id = ?", (addr_id, uid)).fetchone()
+        if not existing:
+            raise ApiError(404, "العنوان غير موجود")
+
+        title = str(body.get("title", existing["title"])).strip()
+        addr_type = str(body.get("type", existing["type"])).strip()
+        address_text = str(body.get("address_text", existing["address_text"])).strip()
+        if not title or not address_text:
+            raise ApiError(422, "عنوان الموقع والاسم مطلوبان")
+        if addr_type not in ("home", "work", "other"):
+            raise ApiError(422, "نوع العنوان يجب أن يكون home أو work أو other")
+
+        if "lat" in body or "lng" in body:
+            lat, lng = validate_lat_lng(
+                body.get("lat", existing["lat"]),
+                body.get("lng", existing["lng"]),
+                "العنوان",
+            )
+        else:
+            lat, lng = float(existing["lat"]), float(existing["lng"])
+
+        is_default = (1 if body.get("is_default") else 0) if "is_default" in body else int(existing["is_default"])
+        floor = body.get("floor_or_apartment", existing["floor_or_apartment"])
+        now = utc_now_iso()
+
+        if is_default:
+            conn.execute("UPDATE saved_addresses SET is_default = 0 WHERE user_id = ? AND id != ?", (uid, addr_id))
+        conn.execute(
+            """
+            UPDATE saved_addresses
+            SET title = ?, type = ?, address_text = ?, lat = ?, lng = ?, floor_or_apartment = ?, is_default = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (title[:50], addr_type, address_text[:255], lat, lng, floor, is_default, now, addr_id, uid),
+        )
+        updated = conn.execute("SELECT * FROM saved_addresses WHERE id = ?", (addr_id,)).fetchone()
+    return ok(dict(updated), "تم تحديث العنوان بنجاح")
+
+
 def handle_delete_address(conn: sqlite3.Connection, headers: Any, addr_id: int) -> tuple[int, dict[str, Any]]:
     user = require_auth(conn, headers, "customer")
     with write_tx(conn):
@@ -253,12 +297,25 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
     if payment_method not in ALLOWED_PAYMENT_METHODS:
         raise ApiError(422, "طريقة الدفع غير مدعومة")
 
-    try:
-        cat_id = int(body.get("vehicle_category_id"))
-    except (TypeError, ValueError) as exc:
-        raise ApiError(422, "فئة المركبة مطلوبة") from exc
-
+    cat_id = parse_int(body.get("vehicle_category_id"), "فئة المركبة", 1)
     idem_key = (body.get("idempotency_key") or headers.get("Idempotency-Key") or "").strip() or None
+
+    # Pre-check idempotent replay and compute route OUTSIDE write_tx so external maps I/O & cache writes never nest inside BEGIN IMMEDIATE
+    if idem_key:
+        existing_pre = conn.execute(
+            "SELECT * FROM trips WHERE idempotency_key = ? AND customer_id = ?",
+            (idem_key, uid),
+        ).fetchone()
+        if existing_pre:
+            return ok(format_trip(conn, existing_pre), "تم استرجاع طلب الرحلة الحالي")
+
+    cat_pre = conn.execute("SELECT id FROM vehicle_categories WHERE id = ? AND is_active = 1", (cat_id,)).fetchone()
+    if not cat_pre:
+        raise ApiError(404, "فئة المركبة غير موجودة أو غير مفعلة")
+
+    route_info = compute_route(conn, p_lat, p_lng, d_lat, d_lng)
+    dist_km = max(0.5, float(route_info["distance_km"]))
+    dur_mins = max(3, int(route_info["duration_min"]))
 
     with write_tx(conn):
         if idem_key:
@@ -281,11 +338,9 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
         if not cat:
             raise ApiError(404, "فئة المركبة غير موجودة أو غير مفعلة")
 
-        # Server ALWAYS computes road distance/duration/fare from coordinates and DB rates (ignores client-supplied fare)
-        route_info = compute_route(conn, p_lat, p_lng, d_lat, d_lng)
-        dist_km = max(0.5, float(route_info["distance_km"]))
-        dur_mins = max(3, int(route_info["duration_min"]))
+        # Server ALWAYS computes fare & snapshots booking-time rate card + commission_rate on trips row
         fare = calculate_taxi_fare(conn, cat, dist_km, dur_mins, p_lat, p_lng)
+        comm_snapshot = calculate_commission_split(conn, fare["calculated_fare"], cat)
 
         discount = 0.0
         applied_coupon = None
@@ -313,18 +368,22 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
                 trip_number, idempotency_key, customer_id, vehicle_category_id,
                 pickup_lat, pickup_lng, pickup_address, dropoff_lat, dropoff_lng, dropoff_address,
                 estimated_distance_km, estimated_duration_mins,
-                base_fare, distance_fare, time_fare, waiting_fee, surge_multiplier,
+                base_fare, base_fare_rate, per_km_rate, per_minute_rate, minimum_fare,
+                free_waiting_minutes, waiting_fee_per_min,
+                distance_fare, time_fare, waiting_fee, surge_multiplier,
                 coupon_code, discount_amount, estimated_fare, final_fare,
-                currency, payment_method, payment_status, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, NULL, ?, ?, 'pending', 'pending', ?, ?)
+                commission_rate, currency, payment_method, payment_status, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, NULL, ?, ?, ?, 'pending', 'pending', ?, ?)
             """,
             (
                 trip_number, idem_key, uid, cat_id,
                 p_lat, p_lng, p_addr, d_lat, d_lng, d_addr,
                 dist_km, dur_mins,
-                fare["base_fare"], fare["distance_fare"], fare["time_fare"], fare["surge_multiplier"],
+                fare["base_fare"], fare["base_fare"], fare["per_km_rate"], fare["per_minute_rate"], fare["minimum_fare"],
+                fare["free_waiting_minutes"], fare["waiting_fee_per_min"],
+                fare["distance_fare"], fare["time_fare"], fare["surge_multiplier"],
                 applied_coupon, discount, estimated_fare,
-                fare["currency"], payment_method, now, now,
+                comm_snapshot["commission_rate"], fare["currency"], payment_method, now, now,
             ),
         )
         trip_id = int(cur.lastrowid)
@@ -402,13 +461,17 @@ def handle_customer_cancel_trip(conn: sqlite3.Connection, headers: Any, trip_id:
         updated = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
         trip_payload = format_trip(conn, updated)
         cap_id = trip["captain_id"]
+        cap_uid = None
+        if cap_id:
+            cap_row = conn.execute("SELECT user_id FROM captains WHERE id = ?", (cap_id,)).fetchone()
+            cap_uid = int(cap_row["user_id"]) if cap_row else None
 
     BROKER.publish(
         "trip.cancelled",
         trip_payload,
-        user_ids=[uid],
+        user_ids=[uid] + ([cap_uid] if cap_uid else []),
         captain_ids=[int(cap_id)] if cap_id else [],
-        roles=["captain", "admin"],
+        roles=["admin"],
     )
     return ok({
         "trip": trip_payload,
@@ -486,8 +549,8 @@ def handle_customer_rate_trip(conn: sqlite3.Connection, headers: Any, trip_id: i
 
 def handle_customer_trip_history(conn: sqlite3.Connection, headers: Any, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
     user = require_auth(conn, headers, "customer")
-    page = max(1, int((query.get("page") or ["1"])[0]))
-    per_page = min(50, max(1, int((query.get("per_page") or ["15"])[0])))
+    page = parse_int((query.get("page") or ["1"])[0], "رقم الصفحة", 1, 100_000)
+    per_page = parse_int((query.get("per_page") or ["15"])[0], "عدد النتائج بالصفحة", 1, 50)
     offset = (page - 1) * per_page
 
     total = conn.execute(
@@ -705,7 +768,7 @@ def handle_shop_details(conn: sqlite3.Connection, headers: Any, shop_id: int) ->
 def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     user = require_auth(conn, headers, "customer")
     uid = int(user["id"])
-    shop_id = int(body.get("shop_id") or 0)
+    shop_id = parse_int(body.get("shop_id"), "المتجر", 1)
     d_lat, d_lng = validate_lat_lng(body.get("delivery_lat"), body.get("delivery_lng"), "التوصيل")
     d_addr = str(body.get("delivery_address", "")).strip()
     phone = str(body.get("customer_phone", "")).strip() or user["phone"]
@@ -724,10 +787,10 @@ def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, A
         subtotal = 0.0
         prepared_items = []
         for item in items:
-            pid = int(item.get("product_id") or 0)
-            qty = int(item.get("quantity") or 0)
-            if qty < 1 or qty > 50:
-                raise ApiError(422, "الكمية غير صالحة")
+            if not isinstance(item, dict):
+                raise ApiError(422, "بيانات عنصر الطلب غير صالحة")
+            pid = parse_int(item.get("product_id"), "المنتج", 1)
+            qty = parse_int(item.get("quantity"), "الكمية", 1, 50)
             prod = conn.execute(
                 "SELECT * FROM products WHERE id = ? AND shop_id = ? AND is_available = 1",
                 (pid, shop_id),

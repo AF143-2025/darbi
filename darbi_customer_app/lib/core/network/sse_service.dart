@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../constants/api_endpoints.dart';
 
@@ -33,6 +34,45 @@ class SseService {
   int _reconnectAttempt = 0;
 
   bool get isConnected => _shouldRun && _client != null;
+
+  /// Parses raw SSE `data:` JSON and unwraps `darbi_server`'s standard envelope
+  /// `{"id": seq, "event": name, "data": {...}, "timestamp": iso}` into inner `data`.
+  @visibleForTesting
+  static SseEvent parseRawFrame(String? id, String event, String raw) {
+    String? resolvedId = id;
+    String resolvedEvent = event;
+    Map<String, dynamic> payload = {};
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['event'] is String && (decoded['event'] as String).isNotEmpty) {
+          resolvedEvent = decoded['event'] as String;
+        }
+        if ((resolvedId == null || resolvedId.isEmpty) && decoded['id'] != null) {
+          resolvedId = decoded['id'].toString();
+        }
+        final inner = decoded['data'];
+        if (inner is Map<String, dynamic>) {
+          payload = inner;
+        } else if (inner != null) {
+          payload = {'payload': inner};
+        } else {
+          payload = decoded;
+        }
+      } else {
+        payload = {'payload': decoded};
+      }
+    } catch (_) {
+      payload = {'raw': raw};
+    }
+
+    return SseEvent(
+      id: resolvedId,
+      event: resolvedEvent,
+      data: payload,
+    );
+  }
 
   void connect(String token) {
     if (token.isEmpty) return;
@@ -91,26 +131,12 @@ class SseService {
             if (dataLines.isNotEmpty) {
               final raw = dataLines.join('\n');
               dataLines.clear();
-              Map<String, dynamic> parsed = {};
-              try {
-                final decoded = jsonDecode(raw);
-                if (decoded is Map<String, dynamic>) {
-                  parsed = decoded;
-                } else {
-                  parsed = {'payload': decoded};
-                }
-              } catch (_) {
-                parsed = {'raw': raw};
-              }
-              if (currentId != null && currentId!.isNotEmpty) {
-                _lastEventId = currentId;
+              final sseEvent = parseRawFrame(currentId, currentEvent, raw);
+              if (sseEvent.id != null && sseEvent.id!.isNotEmpty) {
+                _lastEventId = sseEvent.id;
               }
               if (!_controller.isClosed) {
-                _controller.add(SseEvent(
-                  id: currentId,
-                  event: currentEvent,
-                  data: parsed,
-                ));
+                _controller.add(sseEvent);
               }
             }
             currentId = null;

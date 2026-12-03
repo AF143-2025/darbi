@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import secrets
 import sqlite3
 from typing import Any
 
 from .handlers import admin_handlers, auth_handlers, captain_handlers, customer_handlers, shared_handlers
 from .http_utils import ApiError, fail
+from .security import RATE_LIMITER, normalize_iraqi_phone
+
+logger = logging.getLogger("darbi.router")
+
+
+def _enforce_rate_limit(key: str, limit: int, window_seconds: int, msg: str) -> None:
+    retry_after = RATE_LIMITER.check_and_record(key, limit=limit, window_seconds=window_seconds)
+    if retry_after is not None:
+        raise ApiError(429, msg, code="RATE_LIMITED", data={"retry_after": retry_after})
 
 
 def dispatch_api(
@@ -17,15 +28,18 @@ def dispatch_api(
     query: dict[str, list[str]],
     headers: Any,
     body: dict[str, Any],
+    client_ip: str = "127.0.0.1",
 ) -> tuple[int, dict[str, Any]]:
     try:
-        return _route(conn, method, path.rstrip("/") or "/", query, headers, body)
+        return _route(conn, method, path.rstrip("/") or "/", query, headers, body, client_ip=client_ip)
     except ApiError as err:
         return fail(err.status, err.message, code=err.code, data=err.data, errors=err.errors)
-    except sqlite3.IntegrityError as err:
-        return fail(409, f"تعارض في البيانات: {err}")
-    except Exception as err:
-        return fail(500, f"خطأ داخلي في الخادم: {err}")
+    except sqlite3.IntegrityError:
+        return fail(409, "تعارض في البيانات، يرجى التحقق والمحاولة مجدداً", code="CONFLICT")
+    except Exception:
+        err_id = secrets.token_hex(4)
+        logger.exception("Unhandled error %s on %s %s", err_id, method, path)
+        return fail(500, "حدث خطأ داخلي في الخادم", code="INTERNAL_ERROR", data={"error_id": err_id})
 
 
 def _route(
@@ -35,6 +49,7 @@ def _route(
     query: dict[str, list[str]],
     headers: Any,
     body: dict[str, Any],
+    client_ip: str = "127.0.0.1",
 ) -> tuple[int, dict[str, Any]]:
     # Public & Maps
     if method == "GET" and path == "/api/v1/health":
@@ -42,13 +57,18 @@ def _route(
     if method == "GET" and path == "/api/v1/config/public":
         return auth_handlers.handle_public_config(conn)
     if method == "GET" and path == "/api/v1/maps/search":
+        _enforce_rate_limit(f"maps:{client_ip}", limit=120, window_seconds=60, msg="تم تجاوز حد طلبات البحث على الخريطة، يرجى الانتظار")
         return shared_handlers.handle_maps_search(conn, query)
     if method == "GET" and path == "/api/v1/maps/reverse":
+        _enforce_rate_limit(f"maps:{client_ip}", limit=120, window_seconds=60, msg="تم تجاوز حد طلبات الخريطة، يرجى الانتظار")
         return shared_handlers.handle_maps_reverse(conn, query)
     if method == "POST" and path == "/api/v1/maps/route":
+        _enforce_rate_limit(f"maps:{client_ip}", limit=120, window_seconds=60, msg="تم تجاوز حد طلبات المسار، يرجى الانتظار")
         return shared_handlers.handle_maps_route(conn, body)
 
-    # Logout & Shared
+    # SSE Ticket & Logout & Shared
+    if method == "POST" and path == "/api/v1/events/ticket":
+        return auth_handlers.handle_issue_sse_ticket(conn, headers)
     if method == "POST" and path in (
         "/api/v1/auth/logout",
         "/api/v1/customer/auth/logout",
@@ -68,6 +88,10 @@ def _route(
     if method == "POST" and path == "/api/v1/customer/auth/request-otp":
         return auth_handlers.handle_customer_request_otp(conn, body)
     if method == "POST" and path == "/api/v1/customer/auth/verify-otp":
+        _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
+        raw_phone = str(body.get("phone", "")).strip()
+        norm_phone = normalize_iraqi_phone(raw_phone) or raw_phone[:20]
+        _enforce_rate_limit(f"verify_otp:customer:{client_ip}:{norm_phone}", limit=10, window_seconds=300, msg="تم تجاوز محاولات التحقق لهذا الرقم، يرجى الانتظار")
         return auth_handlers.handle_customer_verify_otp(conn, body)
 
     # Customer Protected
@@ -81,6 +105,8 @@ def _route(
         return customer_handlers.handle_list_addresses(conn, headers)
     if method == "POST" and path == "/api/v1/customer/addresses":
         return customer_handlers.handle_create_address(conn, headers, body)
+    if method == "PUT" and (m := re.fullmatch(r"/api/v1/customer/addresses/(\d+)", path)):
+        return customer_handlers.handle_update_address(conn, headers, int(m.group(1)), body)
     if method == "DELETE" and (m := re.fullmatch(r"/api/v1/customer/addresses/(\d+)", path)):
         return customer_handlers.handle_delete_address(conn, headers, int(m.group(1)))
 
@@ -130,6 +156,10 @@ def _route(
     if method == "POST" and path == "/api/v1/captain/auth/request-otp":
         return auth_handlers.handle_captain_request_otp(conn, body)
     if method == "POST" and path == "/api/v1/captain/auth/verify-otp":
+        _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
+        raw_phone = str(body.get("phone", "")).strip()
+        norm_phone = normalize_iraqi_phone(raw_phone) or raw_phone[:20]
+        _enforce_rate_limit(f"verify_otp:captain:{client_ip}:{norm_phone}", limit=10, window_seconds=300, msg="تم تجاوز محاولات التحقق لهذا الرقم، يرجى الانتظار")
         return auth_handlers.handle_captain_verify_otp(conn, body)
     if method == "POST" and path == "/api/v1/captain/auth/register":
         return auth_handlers.handle_captain_register(conn, body)
@@ -164,7 +194,8 @@ def _route(
 
     # Admin Auth & App
     if method == "POST" and path == "/api/v1/admin/auth/login":
-        return auth_handlers.handle_admin_login(conn, body)
+        _enforce_rate_limit(f"admin_login_ip:{client_ip}", limit=40, window_seconds=60, msg="تم تجاوز حد طلبات تسجيل الدخول، يرجى الانتظار")
+        return auth_handlers.handle_admin_login(conn, body, client_ip=client_ip)
     if method == "POST" and path == "/api/v1/admin/auth/demo-login":
         return auth_handlers.handle_admin_demo_login(conn)
     if method == "GET" and path == "/api/v1/admin/overview":

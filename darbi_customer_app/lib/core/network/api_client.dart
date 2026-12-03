@@ -13,6 +13,7 @@ import '../models/shop_model.dart';
 import '../models/trip_model.dart';
 import '../models/user_model.dart';
 import '../models/wallet_model.dart';
+import '../services/location_service.dart';
 import 'api_exception.dart';
 import 'sse_service.dart';
 
@@ -56,6 +57,7 @@ class ApiClient {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           options.headers['Accept-Language'] = _localeCode;
+          options.headers['X-App-Locale'] = _localeCode;
           if (_authToken != null && _authToken!.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $_authToken';
           }
@@ -467,9 +469,11 @@ class ApiClient {
     final data = res['data'];
     final list = data is List
         ? data
-        : (data is Map && data['trips'] is List
-            ? data['trips'] as List
-            : (data is Map && data['data'] is List ? data['data'] as List : const []));
+        : (data is Map && data['items'] is List
+            ? data['items'] as List
+            : (data is Map && data['trips'] is List
+                ? data['trips'] as List
+                : (data is Map && data['data'] is List ? data['data'] as List : const [])));
     return list.whereType<Map<String, dynamic>>().map(TripModel.fromJson).toList();
   }
 
@@ -501,6 +505,7 @@ class ApiClient {
     double amount,
     String gateway, {
     String? reference,
+    List<WalletTransactionModel>? existingTransactions,
   }) async {
     final key = _uuid.v4();
     final res = await _post(
@@ -513,7 +518,10 @@ class ApiClient {
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? {};
-    return WalletModel.fromJson(data);
+    return WalletModel.fromJson(
+      data,
+      fallbackTransactions: existingTransactions,
+    );
   }
 
   Future<CouponPreviewModel> applyCoupon(String code, double fare) async {
@@ -543,17 +551,24 @@ class ApiClient {
 
   Future<SavedAddressModel> createAddress({
     required String label,
+    String type = 'other',
     required String address,
     required double lat,
     required double lng,
+    bool isDefault = false,
+    String? floorOrApartment,
   }) async {
     final res = await _post(
       ApiEndpoints.addresses,
       body: {
-        'label': label.trim(),
-        'address': address.trim(),
+        'title': label.trim(),
+        'type': type,
+        'address_text': address.trim(),
         'lat': lat,
         'lng': lng,
+        'is_default': isDefault,
+        if (floorOrApartment != null && floorOrApartment.trim().isNotEmpty)
+          'floor_or_apartment': floorOrApartment.trim(),
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? res;
@@ -596,7 +611,7 @@ class ApiClient {
       query: {
         'type': type,
         if (category != null && category != 'all') 'category': category,
-        if (search != null && search.trim().isNotEmpty) 'q': search.trim(),
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       },
     );
     final data = res['data'];
@@ -614,6 +629,10 @@ class ApiClient {
     required int shopId,
     required List<Map<String, dynamic>> items,
     required String deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+    String? customerPhone,
+    String? notes,
     required String paymentMethod,
     String? couponCode,
   }) async {
@@ -625,13 +644,21 @@ class ApiClient {
         'shop_id': shopId,
         'items': items,
         'delivery_address': deliveryAddress,
+        'delivery_lat': deliveryLat ?? LocationService.baghdadCenterLat,
+        'delivery_lng': deliveryLng ?? LocationService.baghdadCenterLng,
+        if (customerPhone != null && customerPhone.trim().isNotEmpty)
+          'customer_phone': customerPhone.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         'payment_method': paymentMethod,
         if (couponCode != null && couponCode.trim().isNotEmpty)
           'coupon_code': couponCode.trim().toUpperCase(),
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? res;
-    return OrderModel.fromJson(data);
+    return OrderModel.fromJson({
+      'delivery_address': deliveryAddress,
+      ...data,
+    });
   }
 
   Future<List<OrderModel>> getActiveOrders() async {
@@ -660,10 +687,10 @@ class ApiClient {
       body: {
         'package_type': packageType,
         'is_fragile': isFragile,
-        if (pickupLat != null) 'pickup_lat': pickupLat,
-        if (pickupLng != null) 'pickup_lng': pickupLng,
-        if (dropoffLat != null) 'dropoff_lat': dropoffLat,
-        if (dropoffLng != null) 'dropoff_lng': dropoffLng,
+        'pickup_lat': pickupLat ?? LocationService.baghdadCenterLat,
+        'pickup_lng': pickupLng ?? LocationService.baghdadCenterLng,
+        'dropoff_lat': dropoffLat ?? 33.3128,
+        'dropoff_lng': dropoffLng ?? 44.3615,
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? res;
@@ -675,11 +702,17 @@ class ApiClient {
     required String senderName,
     required String senderPhone,
     required String pickupAddress,
+    double? pickupLat,
+    double? pickupLng,
     required String recipientName,
     required String recipientPhone,
     required String dropoffAddress,
+    double? dropoffLat,
+    double? dropoffLng,
     required String packageType,
     required bool isFragile,
+    double weightKg = 1.0,
+    String paymentMethod = 'cash_delivery',
     String? notes,
   }) async {
     final key = _uuid.v4();
@@ -690,12 +723,18 @@ class ApiClient {
         'sender_name': senderName.trim(),
         'sender_phone': senderPhone.trim(),
         'pickup_address': pickupAddress.trim(),
+        'pickup_lat': pickupLat ?? LocationService.baghdadCenterLat,
+        'pickup_lng': pickupLng ?? LocationService.baghdadCenterLng,
         'recipient_name': recipientName.trim(),
         'recipient_phone': recipientPhone.trim(),
         'dropoff_address': dropoffAddress.trim(),
+        'dropoff_lat': dropoffLat ?? 33.3128,
+        'dropoff_lng': dropoffLng ?? 44.3615,
         'package_type': packageType,
         'is_fragile': isFragile,
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        'weight_kg': weightKg,
+        'payment_method': paymentMethod,
+        if (notes != null && notes.trim().isNotEmpty) 'package_description': notes.trim(),
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? res;

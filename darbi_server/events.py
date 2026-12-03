@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import queue
+import secrets
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
@@ -105,4 +107,42 @@ class EventBroker:
                 pass
 
 
+class SseTicketManager:
+    """Short-lived single-use SSE tickets so clients avoid placing long-lived Bearer tokens in URLs."""
+
+    def __init__(self, ttl_seconds: float = 45.0) -> None:
+        self._lock = threading.Lock()
+        self._ttl = ttl_seconds
+        self._tickets: dict[str, tuple[int, str, int | None, float]] = {}
+
+    def issue(self, user_id: int, role: str, captain_id: int | None = None) -> tuple[str, int]:
+        now = time.monotonic()
+        ticket = "tik_" + secrets.token_urlsafe(24)
+        exp = now + self._ttl
+        with self._lock:
+            self._prune_locked(now)
+            self._tickets[ticket] = (user_id, role, captain_id, exp)
+        return ticket, int(self._ttl)
+
+    def consume(self, raw_ticket: str | None) -> tuple[int, str, int | None] | None:
+        if not raw_ticket:
+            return None
+        now = time.monotonic()
+        with self._lock:
+            self._prune_locked(now)
+            entry = self._tickets.pop(raw_ticket.strip(), None)
+            if not entry:
+                return None
+            user_id, role, cap_id, exp = entry
+            if now > exp:
+                return None
+            return user_id, role, cap_id
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [k for k, (_, _, _, exp) in self._tickets.items() if now > exp]
+        for k in expired:
+            self._tickets.pop(k, None)
+
+
 BROKER = EventBroker()
+TICKET_MANAGER = SseTicketManager()

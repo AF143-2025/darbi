@@ -6,6 +6,7 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/widgets/darbi_app_bar.dart';
 import '../../../core/widgets/darbi_button.dart';
 import '../../../core/widgets/darbi_card.dart';
@@ -31,7 +32,12 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
   final _notesController = TextEditingController();
 
   String _selectedPackageType = 'small_box';
+  String _paymentMethod = 'cash_delivery';
   bool _isFragile = false;
+  double _pickupLat = LocationService.baghdadCenterLat;
+  double _pickupLng = LocationService.baghdadCenterLng;
+  final double _dropoffLat = 33.3128;
+  final double _dropoffLng = 44.3615;
   double? _estimatedFare;
   bool _isEstimating = false;
   bool _isSubmitting = false;
@@ -44,7 +50,16 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
       _senderNameController.text = user.name;
       _senderPhoneController.text = user.phone;
     }
-    unawaited(_fetchEstimate());
+    unawaited(_initPickupAndEstimate());
+  }
+
+  Future<void> _initPickupAndEstimate() async {
+    final loc = await LocationService.getCurrentLocation();
+    if (mounted && loc.hasCoordinates) {
+      _pickupLat = loc.lat!;
+      _pickupLng = loc.lng!;
+    }
+    await _fetchEstimate();
   }
 
   @override
@@ -65,6 +80,10 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
       final fee = await _apiClient.estimateDelivery(
         packageType: _selectedPackageType,
         isFragile: _isFragile,
+        pickupLat: _pickupLat,
+        pickupLng: _pickupLng,
+        dropoffLat: _dropoffLat,
+        dropoffLng: _dropoffLng,
       );
       if (mounted) {
         setState(() {
@@ -90,11 +109,16 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
         senderName: _senderNameController.text,
         senderPhone: _senderPhoneController.text,
         pickupAddress: _pickupController.text,
+        pickupLat: _pickupLat,
+        pickupLng: _pickupLng,
         recipientName: _recipientNameController.text,
         recipientPhone: _recipientPhoneController.text,
         dropoffAddress: _dropoffController.text,
+        dropoffLat: _dropoffLat,
+        dropoffLng: _dropoffLng,
         packageType: _selectedPackageType,
         isFragile: _isFragile,
+        paymentMethod: _paymentMethod,
         notes: _notesController.text,
       );
       if (!mounted) return;
@@ -327,6 +351,42 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
                   controller: _notesController,
                   hintText: context.tr('comment_hint'),
                   maxLines: 2,
+                ),
+                const SizedBox(height: 12),
+                DarbiCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('payment_method'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      RadioListTile<String>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: 'cash_delivery',
+                        groupValue: _paymentMethod,
+                        activeColor: AppColors.primaryGold,
+                        title: Text(context.tr('pay_cash'),
+                            style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        onChanged: (v) => setState(() => _paymentMethod = v!),
+                      ),
+                      RadioListTile<String>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: 'wallet',
+                        groupValue: _paymentMethod,
+                        activeColor: AppColors.primaryGold,
+                        title: Text(context.tr('pay_wallet'),
+                            style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        onChanged: (v) => setState(() => _paymentMethod = v!),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (_isEstimating)

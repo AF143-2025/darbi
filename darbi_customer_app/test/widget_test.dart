@@ -6,11 +6,16 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:darbi_customer_app/core/constants/app_colors.dart';
 import 'package:darbi_customer_app/core/localization/app_localizations.dart';
+import 'package:darbi_customer_app/core/models/account_models.dart';
+import 'package:darbi_customer_app/core/models/delivery_package_model.dart';
 import 'package:darbi_customer_app/core/models/map_models.dart';
+import 'package:darbi_customer_app/core/models/order_model.dart';
 import 'package:darbi_customer_app/core/models/shop_model.dart';
 import 'package:darbi_customer_app/core/models/trip_model.dart';
+import 'package:darbi_customer_app/core/models/wallet_model.dart';
 import 'package:darbi_customer_app/core/network/api_client.dart';
 import 'package:darbi_customer_app/core/network/api_exception.dart';
+import 'package:darbi_customer_app/core/network/sse_service.dart';
 import 'package:darbi_customer_app/core/widgets/darbi_badge.dart';
 import 'package:darbi_customer_app/core/widgets/darbi_text_field.dart';
 
@@ -34,6 +39,16 @@ class _FakeDioAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(Map<String, dynamic> body, [int status = 200]) {
+  return ResponseBody.fromString(
+    jsonEncode(body),
+    status,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
 }
 
 void main() {
@@ -140,9 +155,63 @@ void main() {
       final cart = <ProductModel, int>{p1: 2};
       expect(cart[p2], 2);
     });
+
+    test('NotificationItemModel parses title_ar/en, body_ar/en, read_at with fallback', () {
+      final serverItem = NotificationItemModel.fromJson({
+        'id': 9,
+        'title_ar': 'وصل الكابتن',
+        'title_en': 'Captain Arrived',
+        'body_ar': 'الكابتن بانتظارك',
+        'body_en': 'Captain is waiting outside',
+        'read_at': '2026-12-03T10:00:00Z',
+        'created_at': '2026-12-03T09:59:00Z',
+      });
+      expect(serverItem.localizedTitle(true), 'وصل الكابتن');
+      expect(serverItem.localizedTitle(false), 'Captain Arrived');
+      expect(serverItem.localizedBody(true), 'الكابتن بانتظارك');
+      expect(serverItem.localizedBody(false), 'Captain is waiting outside');
+      expect(serverItem.isRead, isTrue);
+
+      final legacyItem = NotificationItemModel.fromJson({
+        'id': 10,
+        'title': 'Fallback Title',
+        'body': 'Fallback Body',
+        'is_read': false,
+      });
+      expect(legacyItem.localizedTitle(false), 'Fallback Title');
+      expect(legacyItem.localizedBody(true), 'Fallback Body');
+      expect(legacyItem.isRead, isFalse);
+    });
+
+    test('SseService.parseRawFrame unwraps darbi_server envelope data payload', () {
+      final wrapped = jsonEncode({
+        'id': 42,
+        'event': 'trip.updated',
+        'data': {
+          'id': 55,
+          'trip_number': 'TRP-55',
+          'status': 'arriving',
+        },
+        'timestamp': '2026-12-03T10:00:00Z',
+      });
+
+      final parsed = SseService.parseRawFrame('42', 'trip.updated', wrapped);
+      expect(parsed.id, '42');
+      expect(parsed.event, 'trip.updated');
+      expect(parsed.data['id'], 55);
+      expect(parsed.data['status'], 'arriving');
+
+      final connected = SseService.parseRawFrame(
+        null,
+        'connected',
+        jsonEncode({'user_id': 7, 'role': 'customer'}),
+      );
+      expect(connected.event, 'connected');
+      expect(connected.data['user_id'], 7);
+    });
   });
 
-  group('ApiClient Security & Error Handling', () {
+  group('ApiClient Security & Phase 2 Contract Alignment', () {
     test('rejects unauthenticated getProfile without silent mock fallback', () async {
       final client = ApiClient();
       final dio = Dio();
@@ -161,13 +230,7 @@ void main() {
 
       final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
       dio.httpClientAdapter = _FakeDioAdapter((_) {
-        return ResponseBody.fromString(
-          jsonEncode({'success': false, 'message': 'Unauthorized'}),
-          401,
-          headers: {
-            Headers.contentTypeHeader: [Headers.jsonContentType],
-          },
-        );
+        return _jsonResponse({'success': false, 'message': 'Unauthorized'}, 401);
       });
       client.configureForTesting(dio, token: 'expired_token');
 
@@ -183,23 +246,17 @@ void main() {
       final client = ApiClient();
       final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
       final adapter = _FakeDioAdapter((_) {
-        return ResponseBody.fromString(
-          jsonEncode({
-            'success': true,
-            'data': {
-              'id': 55,
-              'trip_number': 'TRP-55',
-              'status': 'pending',
-              'pickup_address': 'Karrada',
-              'dropoff_address': 'Mansour',
-              'estimated_fare': 5500,
-            }
-          }),
-          201,
-          headers: {
-            Headers.contentTypeHeader: [Headers.jsonContentType],
-          },
-        );
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'id': 55,
+            'trip_number': 'TRP-55',
+            'status': 'pending',
+            'pickup_address': 'Karrada',
+            'dropoff_address': 'Mansour',
+            'estimated_fare': 5500,
+          }
+        }, 201);
       });
       dio.httpClientAdapter = adapter;
       client.configureForTesting(dio, token: 'valid_token');
@@ -219,6 +276,218 @@ void main() {
       expect(trip.id, 55);
       expect(trip.status, 'pending');
       expect(adapter.lastRequest?.headers['Idempotency-Key'], 'idem-123');
+    });
+
+    test('getTripHistory reads data.items pagination envelope', () async {
+      final client = ApiClient();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      dio.httpClientAdapter = _FakeDioAdapter((_) {
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'items': [
+              {
+                'id': 88,
+                'trip_number': 'TRP-88',
+                'status': 'payment_confirmed',
+                'pickup_address': 'Karrada',
+                'dropoff_address': 'Jadriya',
+                'final_fare': 6000,
+              }
+            ],
+            'pagination': {'current_page': 1, 'per_page': 15, 'total': 1},
+          }
+        });
+      });
+      client.configureForTesting(dio, token: 'valid_token');
+
+      final trips = await client.getTripHistory();
+      expect(trips.length, 1);
+      expect(trips.first.id, 88);
+      expect(trips.first.status, 'payment_confirmed');
+      expect(trips.first.finalFare, 6000.0);
+    });
+
+    test('createAddress sends title, type, address_text, lat, lng, is_default', () async {
+      final client = ApiClient();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      final adapter = _FakeDioAdapter((opts) {
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'id': 3,
+            'title': 'Home',
+            'type': 'home',
+            'address_text': 'Karrada St 14',
+            'lat': 33.305,
+            'lng': 44.425,
+            'is_default': 1,
+          }
+        }, 201);
+      });
+      dio.httpClientAdapter = adapter;
+      client.configureForTesting(dio, token: 'valid_token');
+
+      final addr = await client.createAddress(
+        label: 'Home',
+        type: 'home',
+        address: 'Karrada St 14',
+        lat: 33.305,
+        lng: 44.425,
+        isDefault: true,
+      );
+
+      final sent = adapter.lastRequest?.data as Map<String, dynamic>;
+      expect(sent['title'], 'Home');
+      expect(sent['type'], 'home');
+      expect(sent['address_text'], 'Karrada St 14');
+      expect(sent['is_default'], true);
+      expect(addr.id, 3);
+      expect(addr.label, 'Home');
+      expect(addr.address, 'Karrada St 14');
+      expect(addr.isDefault, isTrue);
+    });
+
+    test('topUpWallet uses zain_cash/qi_card, parses new_balance, preserves transactions', () async {
+      final client = ApiClient();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      final adapter = _FakeDioAdapter((_) {
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'new_balance': 100000.0,
+            'currency': 'IQD',
+            'points': 100,
+            'transaction_number': 'TXN-NEW',
+          }
+        });
+      });
+      dio.httpClientAdapter = adapter;
+      client.configureForTesting(dio, token: 'valid_token');
+
+      final existingTxns = [
+        const WalletTransactionModel(
+          id: 1,
+          transactionNumber: 'TXN-1',
+          type: 'credit',
+          category: 'topup_zain_cash',
+          amount: 25000,
+          balanceAfter: 75000,
+          descriptionAr: 'شحن',
+          descriptionEn: 'Top up',
+          createdAt: '2026-12-03',
+        ),
+      ];
+
+      final wallet = await client.topUpWallet(
+        25000,
+        'zain_cash',
+        existingTransactions: existingTxns,
+      );
+
+      final sent = adapter.lastRequest?.data as Map<String, dynamic>;
+      expect(sent['gateway'], 'zain_cash');
+      expect(wallet.balance, 100000.0);
+      expect(wallet.points, 100);
+      expect(wallet.transactions.length, 1);
+      expect(wallet.transactions.first.transactionNumber, 'TXN-1');
+    });
+
+    test('getShops, placeOrder, estimateDelivery, requestDelivery match darbi_server payloads',
+        () async {
+      final client = ApiClient();
+      final dio = Dio(BaseOptions(validateStatus: (s) => s != null && s < 500));
+      final adapter = _FakeDioAdapter((opts) {
+        if (opts.path.contains('/customer/shops')) {
+          return _jsonResponse({'success': true, 'data': []});
+        }
+        if (opts.path.contains('/orders/place')) {
+          return _jsonResponse({
+            'success': true,
+            'data': {
+              'order_id': 41,
+              'order_number': 'ORD-41',
+              'status': 'pending',
+              'total_amount': 18500,
+              'currency': 'IQD',
+            }
+          }, 201);
+        }
+        if (opts.path.contains('/delivery/estimate')) {
+          return _jsonResponse({
+            'success': true,
+            'data': {'distance_km': 4.2, 'estimated_fare': 5500, 'currency': 'IQD'}
+          });
+        }
+        return _jsonResponse({
+          'success': true,
+          'data': {
+            'package_id': 91,
+            'tracking_number': 'PKG-91',
+            'fare': 5500,
+            'currency': 'IQD',
+            'status': 'pending',
+          }
+        }, 201);
+      });
+      dio.httpClientAdapter = adapter;
+      client.configureForTesting(dio, token: 'valid_token');
+
+      await client.getShops('food', search: 'kebab');
+      expect(adapter.lastRequest?.queryParameters['search'], 'kebab');
+      expect(adapter.lastRequest?.queryParameters.containsKey('q'), isFalse);
+
+      final order = await client.placeOrder(
+        shopId: 1,
+        items: [
+          {'product_id': 10, 'quantity': 1}
+        ],
+        deliveryAddress: 'Mansour',
+        deliveryLat: 33.3128,
+        deliveryLng: 44.3615,
+        paymentMethod: 'cash',
+      );
+      final orderSent = adapter.lastRequest?.data as Map<String, dynamic>;
+      expect(orderSent['delivery_lat'], 33.3128);
+      expect(orderSent['delivery_lng'], 44.3615);
+      expect(order.id, 41);
+      expect(order.orderNumber, 'ORD-41');
+
+      final fee = await client.estimateDelivery(
+        packageType: 'small_box',
+        isFragile: true,
+        pickupLat: 33.305,
+        pickupLng: 44.425,
+        dropoffLat: 33.3128,
+        dropoffLng: 44.3615,
+      );
+      expect(fee, 5500.0);
+      final estSent = adapter.lastRequest?.data as Map<String, dynamic>;
+      expect(estSent['pickup_lat'], 33.305);
+      expect(estSent['dropoff_lng'], 44.3615);
+
+      final pkg = await client.requestDelivery(
+        senderName: 'Ali',
+        senderPhone: '07801234567',
+        pickupAddress: 'Karrada',
+        pickupLat: 33.305,
+        pickupLng: 44.425,
+        recipientName: 'Omar',
+        recipientPhone: '07701234567',
+        dropoffAddress: 'Mansour',
+        dropoffLat: 33.3128,
+        dropoffLng: 44.3615,
+        packageType: 'small_box',
+        isFragile: true,
+        notes: 'Handle gently',
+      );
+      final pkgSent = adapter.lastRequest?.data as Map<String, dynamic>;
+      expect(pkgSent['package_description'], 'Handle gently');
+      expect(pkgSent['pickup_lat'], 33.305);
+      expect(pkgSent['dropoff_lat'], 33.3128);
+      expect(pkg.id, 91);
+      expect(pkg.trackingNumber, 'PKG-91');
+      expect(pkg.deliveryFee, 5500.0);
     });
   });
 

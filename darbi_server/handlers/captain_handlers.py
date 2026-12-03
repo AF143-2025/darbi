@@ -16,7 +16,7 @@ from ..config import (
 from ..db import get_setting, log_audit, write_tx
 from ..dispatch import get_busy_captain_ids, parse_rejected_ids
 from ..events import BROKER
-from ..http_utils import ApiError, ok, parse_positive_float, require_auth, require_captain, validate_lat_lng
+from ..http_utils import ApiError, ok, parse_positive_float, require_auth, require_captain, validate_document_url, validate_lat_lng
 from ..pricing import (
     calculate_commission_split,
     calculate_taxi_fare,
@@ -81,13 +81,13 @@ def handle_captain_documents(conn: sqlite3.Connection, headers: Any, body: dict[
     if isinstance(docs_input, list):
         for d in docs_input:
             if isinstance(d, dict) and d.get("doc_type") in allowed_types and d.get("file_url"):
-                items.append((d["doc_type"], str(d["file_url"])))
+                items.append((d["doc_type"], validate_document_url(d["file_url"])))
     elif isinstance(docs_input, dict):
         for k, v in docs_input.items():
             if k in allowed_types and v:
-                items.append((k, str(v)))
+                items.append((k, validate_document_url(v)))
     elif body.get("doc_type") in allowed_types and body.get("file_url"):
-        items.append((body["doc_type"], str(body["file_url"])))
+        items.append((body["doc_type"], validate_document_url(body["file_url"])))
 
     if not items:
         raise ApiError(422, "يرجى إرسال وثيقة صالحة واحدة على الأقل")
@@ -95,8 +95,6 @@ def handle_captain_documents(conn: sqlite3.Connection, headers: Any, body: dict[
     now = utc_now_iso()
     with write_tx(conn):
         for dtype, furl in items:
-            if len(furl) > 2_000_000:
-                raise ApiError(422, "حجم الوثيقة يتجاوز الحد المسموح")
             conn.execute(
                 """
                 INSERT OR REPLACE INTO captain_documents (captain_id, doc_type, file_url, status, rejection_reason, created_at, updated_at)
@@ -393,7 +391,8 @@ def handle_captain_accept_trip(conn: sqlite3.Connection, headers: Any, trip_id: 
         "trip.updated",
         trip_payload,
         user_ids=[int(trip_row["customer_id"]), int(user["id"])],
-        roles=["captain", "admin"],
+        captain_ids=[cap_id],
+        roles=["admin"],
     )
     return ok(trip_payload, "تم قبول الرحلة بنجاح")
 
@@ -479,17 +478,30 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
                     actual_mins = max(elapsed, int(trip["estimated_duration_mins"])) if elapsed < 1 else elapsed
 
             wait_mins = int(trip["waiting_minutes"] or 0)
+            has_snapshot = trip["base_fare_rate"] is not None
+            snapshot_cat = {
+                "base_fare": float(trip["base_fare_rate"]) if has_snapshot else float(trip["base_fare"]),
+                "per_km_rate": float(trip["per_km_rate"]) if trip["per_km_rate"] is not None else float(cat["per_km_rate"]),
+                "per_minute_rate": float(trip["per_minute_rate"]) if trip["per_minute_rate"] is not None else float(cat["per_minute_rate"]),
+                "minimum_fare": float(trip["minimum_fare"]) if trip["minimum_fare"] is not None else float(cat["minimum_fare"]),
+                "free_waiting_minutes": int(trip["free_waiting_minutes"]) if trip["free_waiting_minutes"] is not None else (cat["free_waiting_minutes"] if cat else None),
+                "waiting_fee_per_min": float(trip["waiting_fee_per_min"]) if trip["waiting_fee_per_min"] is not None else (cat["waiting_fee_per_min"] if cat else None),
+                "commission_rate": float(trip["commission_rate"]) if has_snapshot else (cat["commission_rate"] if cat else None),
+            }
             fare = calculate_taxi_fare(
                 conn,
-                cat,
+                snapshot_cat,
                 float(trip["estimated_distance_km"]),
                 actual_mins,
                 float(trip["pickup_lat"]),
                 float(trip["pickup_lng"]),
                 waiting_minutes=wait_mins,
+                surge_override=float(trip["surge_multiplier"] or 1.0),
             )
-            final_fare = max(0.0, round(fare["calculated_fare"] - float(trip["discount_amount"]), 2))
-            split = calculate_commission_split(conn, final_fare, cat)
+            applied_discount = min(fare["calculated_fare"], float(trip["discount_amount"] or 0.0))
+            final_fare = max(0.0, round(fare["calculated_fare"] - applied_discount, 2))
+            comm_override = float(trip["commission_rate"]) if has_snapshot else None
+            split = calculate_commission_split(conn, final_fare, cat, rate_override=comm_override)
 
             sets.extend([
                 "completed_at = ?",

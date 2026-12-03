@@ -79,8 +79,10 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
     final addressCtrl = TextEditingController();
     double lat = LocationService.baghdadCenterLat;
     double lng = LocationService.baghdadCenterLng;
+    String selectedType = 'home';
     List<PlaceSuggestionModel> suggestions = [];
     bool saving = false;
+    final isAr = context.isAr;
 
     showModalBottomSheet(
       context: context,
@@ -109,6 +111,29 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
                   ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ('home', isAr ? 'المنزل' : 'Home'),
+                    ('work', isAr ? 'العمل' : 'Work'),
+                    ('other', isAr ? 'أخرى' : 'Other'),
+                  ].map((entry) {
+                    final sel = selectedType == entry.$1;
+                    return ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: sel,
+                      selectedColor: AppColors.primaryGold,
+                      backgroundColor: AppColors.charcoalCard,
+                      labelStyle: TextStyle(
+                        color: sel ? AppColors.charcoalBlack : AppColors.greyLight,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                      onSelected: (_) => setModalState(() => selectedType = entry.$1),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 12),
                 DarbiTextField(
@@ -153,6 +178,7 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                     try {
                       await _apiClient.createAddress(
                         label: labelCtrl.text.trim(),
+                        type: selectedType,
                         address: addressCtrl.text.trim(),
                         lat: lat,
                         lng: lng,

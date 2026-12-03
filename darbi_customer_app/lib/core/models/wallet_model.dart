@@ -55,16 +55,23 @@ class WalletModel {
     required this.transactions,
   });
 
-  factory WalletModel.fromJson(Map<String, dynamic> json) {
-    final rawTxns = json['transactions'] as List? ?? [];
+  factory WalletModel.fromJson(
+    Map<String, dynamic> json, {
+    List<WalletTransactionModel>? fallbackTransactions,
+  }) {
+    final rawTxns = json['transactions'] as List?;
     return WalletModel(
-      balance: (json['balance'] is num) ? (json['balance'] as num).toDouble() : 0.0,
+      balance: (json['balance'] is num)
+          ? (json['balance'] as num).toDouble()
+          : ((json['new_balance'] is num) ? (json['new_balance'] as num).toDouble() : 0.0),
       currency: (json['currency'] ?? 'IQD').toString(),
       points: (json['points'] is num) ? (json['points'] as num).toInt() : 0,
-      transactions: rawTxns
-          .whereType<Map<String, dynamic>>()
-          .map(WalletTransactionModel.fromJson)
-          .toList(),
+      transactions: rawTxns != null
+          ? rawTxns
+              .whereType<Map<String, dynamic>>()
+              .map(WalletTransactionModel.fromJson)
+              .toList()
+          : (fallbackTransactions ?? const []),
     );
   }
 }

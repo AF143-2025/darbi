@@ -1,0 +1,73 @@
+name: DARBI Platform CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-pytest:
+    name: Backend Contracts, Concurrency & Static Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+
+      - name: Start isolated DARBI server & run pytest + backup check
+        env:
+          DARBI_BASE_URL: http://127.0.0.1:8086
+          DARBI_DB_PATH: /tmp/darbi_ci.db
+          DARBI_OTP_PEPPER: ci-ephemeral-test-pepper-change-in-prod
+        run: |
+          python -m darbi_server --host 127.0.0.1 --port 8086 --db /tmp/darbi_ci.db > /tmp/darbi_server.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8086/api/v1/health > /dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          python scripts/backup_db.py --db /tmp/darbi_ci.db --out-dir /tmp/darbi_backups
+          pytest tests/test_web_frontend_static.py tests/test_api_contracts.py tests/test_concurrency_and_maps.py -v
+
+  flutter-ci:
+    name: Flutter Customer App Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: darbi_customer_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run unit & widget tests
+        run: flutter test
+
+  docker-validate:
+    name: Validate Docker & Compose Target Templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose configuration
+        run: docker compose -f infrastructure/docker/docker-compose.yml config > /dev/null

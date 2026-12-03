@@ -1,53 +1,87 @@
 class SavedAddressModel {
   final int id;
   final String label;
+  final String type;
   final String address;
   final double lat;
   final double lng;
+  final bool isDefault;
 
   const SavedAddressModel({
     required this.id,
     required this.label,
+    this.type = 'other',
     required this.address,
     required this.lat,
     required this.lng,
+    this.isDefault = false,
   });
 
   factory SavedAddressModel.fromJson(Map<String, dynamic> json) {
     return SavedAddressModel(
       id: (json['id'] is num) ? (json['id'] as num).toInt() : 0,
-      label: (json['label'] ?? json['title'] ?? '').toString(),
-      address: (json['address'] ?? json['address_text'] ?? '').toString(),
+      label: (json['title'] ?? json['label'] ?? '').toString(),
+      type: (json['type'] ?? 'other').toString(),
+      address: (json['address_text'] ?? json['address'] ?? '').toString(),
       lat: (json['lat'] is num) ? (json['lat'] as num).toDouble() : 33.3152,
       lng: (json['lng'] is num) ? (json['lng'] as num).toDouble() : 44.3661,
+      isDefault: json['is_default'] == true || json['is_default'] == 1,
     );
   }
 }
 
 class NotificationItemModel {
   final int id;
+  final String titleAr;
+  final String titleEn;
+  final String bodyAr;
+  final String bodyEn;
   final String title;
   final String body;
   final String type;
   final bool isRead;
+  final String? readAt;
   final String createdAt;
 
   const NotificationItemModel({
     required this.id,
+    required this.titleAr,
+    required this.titleEn,
+    required this.bodyAr,
+    required this.bodyEn,
     required this.title,
     required this.body,
     this.type = 'general',
     this.isRead = false,
+    this.readAt,
     required this.createdAt,
   });
 
+  String localizedTitle(bool isArabic) =>
+      isArabic ? (titleAr.isNotEmpty ? titleAr : titleEn) : (titleEn.isNotEmpty ? titleEn : titleAr);
+
+  String localizedBody(bool isArabic) =>
+      isArabic ? (bodyAr.isNotEmpty ? bodyAr : bodyEn) : (bodyEn.isNotEmpty ? bodyEn : bodyAr);
+
   factory NotificationItemModel.fromJson(Map<String, dynamic> json) {
+    final tAr = (json['title_ar'] ?? json['title'] ?? '').toString();
+    final tEn = (json['title_en'] ?? json['title'] ?? json['title_ar'] ?? '').toString();
+    final bAr = (json['body_ar'] ?? json['body'] ?? json['message'] ?? '').toString();
+    final bEn = (json['body_en'] ?? json['body'] ?? json['message'] ?? json['body_ar'] ?? '').toString();
+    final readAtVal = json['read_at']?.toString();
     return NotificationItemModel(
       id: (json['id'] is num) ? (json['id'] as num).toInt() : 0,
-      title: (json['title'] ?? '').toString(),
-      body: (json['body'] ?? json['message'] ?? '').toString(),
+      titleAr: tAr,
+      titleEn: tEn,
+      bodyAr: bAr,
+      bodyEn: bEn,
+      title: tAr.isNotEmpty ? tAr : tEn,
+      body: bAr.isNotEmpty ? bAr : bEn,
       type: (json['type'] ?? 'general').toString(),
-      isRead: json['is_read'] == true || json['is_read'] == 1,
+      isRead: json['is_read'] == true ||
+          json['is_read'] == 1 ||
+          (readAtVal != null && readAtVal.isNotEmpty),
+      readAt: readAtVal,
       createdAt: (json['created_at'] ?? '').toString(),
     );
   }
@@ -136,9 +170,13 @@ class CouponPreviewModel {
       discountAmount: (json['discount_amount'] is num)
           ? (json['discount_amount'] as num).toDouble()
           : (json['discount'] is num ? (json['discount'] as num).toDouble() : 0.0),
-      finalFare: (json['final_fare'] is num)
-          ? (json['final_fare'] as num).toDouble()
-          : (json['fare_after_discount'] is num ? (json['fare_after_discount'] as num).toDouble() : 0.0),
+      finalFare: (json['final_amount'] is num)
+          ? (json['final_amount'] as num).toDouble()
+          : (json['final_fare'] is num)
+              ? (json['final_fare'] as num).toDouble()
+              : (json['fare_after_discount'] is num
+                  ? (json['fare_after_discount'] as num).toDouble()
+                  : 0.0),
       message: (json['message'] ?? '').toString(),
     );
   }

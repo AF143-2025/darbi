@@ -9,7 +9,7 @@ from ..config import ACTIVE_TRIP_STATUSES
 from ..db import get_setting, log_audit, write_tx
 from ..dispatch import get_busy_captain_ids
 from ..events import BROKER
-from ..http_utils import ApiError, ok, parse_positive_float, require_auth
+from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth
 from ..pricing import ensure_wallet, wallet_credit, wallet_debit
 from ..security import utc_now_iso
 from ..serializers import create_notification, format_captain, format_trip, format_user_summary
@@ -88,10 +88,7 @@ def handle_admin_trips(conn: sqlite3.Connection, headers: Any, query: dict[str, 
 
 def handle_admin_assign_trip(conn: sqlite3.Connection, headers: Any, trip_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     admin = require_auth(conn, headers, "admin", "dispatcher")
-    try:
-        cap_id = int(body.get("captain_id"))
-    except (TypeError, ValueError) as exc:
-        raise ApiError(422, "معرف الكابتن مطلوب") from exc
+    cap_id = parse_int(body.get("captain_id"), "معرف الكابتن", 1)
 
     with write_tx(conn):
         cap = conn.execute("SELECT * FROM captains WHERE id = ? AND is_active = 1 AND verification_status = 'approved'", (cap_id,)).fetchone()

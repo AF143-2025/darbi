@@ -139,7 +139,7 @@ def sweep_expired_pending_trips_once(db_path: str | None = None) -> list[int]:
                     )
 
         for cust_id, payload in trips_to_emit:
-            BROKER.publish("trip.no_driver", payload, user_ids=[cust_id], roles=["captain", "admin"])
+            BROKER.publish("trip.no_driver", payload, user_ids=[cust_id], roles=["admin"])
         return expired_ids
     finally:
         conn.close()

@@ -8,7 +8,7 @@ from typing import Any
 
 from ..db import write_tx
 from ..events import BROKER
-from ..http_utils import ApiError, ok, require_auth, validate_lat_lng
+from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, validate_lat_lng
 from ..maps import compute_route, reverse_geocode, search_places
 from ..security import utc_now_iso
 
@@ -100,10 +100,11 @@ def handle_notifications_list(conn: sqlite3.Connection, headers: Any) -> tuple[i
 def handle_notifications_read(conn: sqlite3.Connection, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     user = require_auth(conn, headers)
     nid = body.get("id")
+    parsed_nid = parse_int(nid, "معرف الإشعار", 1) if nid is not None else None
     now = utc_now_iso()
     with write_tx(conn):
-        if nid is not None:
-            conn.execute("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?", (now, int(nid), user["id"]))
+        if parsed_nid is not None:
+            conn.execute("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?", (now, parsed_nid, user["id"]))
         else:
             conn.execute("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL", (now, user["id"]))
     return ok(message="تم تحديد الإشعارات كمقروءة")
@@ -113,8 +114,8 @@ def handle_maps_search(conn: sqlite3.Connection, query: dict[str, list[str]]) ->
     q = (query.get("q") or [""])[0]
     lat_s = (query.get("lat") or [None])[0]
     lng_s = (query.get("lng") or [None])[0]
-    lat = float(lat_s) if lat_s else None
-    lng = float(lng_s) if lng_s else None
+    lat = parse_positive_float(lat_s, "خط العرض", -90.0, 90.0) if lat_s else None
+    lng = parse_positive_float(lng_s, "خط الطول", -180.0, 180.0) if lng_s else None
     return ok(search_places(conn, q, lat, lng))
 
 

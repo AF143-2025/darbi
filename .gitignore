@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 darbi_server/darbi.db*
 darbi_server/*.db*
+darbi_server/.otp_secret
+backups/
+*.bak
+*.sqlite-backup
 .env
 
 # Tunnel & runtime logs

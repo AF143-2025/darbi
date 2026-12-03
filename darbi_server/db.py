@@ -55,6 +55,17 @@ CREATE TABLE IF NOT EXISTS otp_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_otp_phone_role ON otp_codes(phone, role, created_at);
 
+CREATE TABLE IF NOT EXISTS registration_grants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('customer', 'captain')),
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reg_grants_phone ON registration_grants(phone, role);
+
 CREATE TABLE IF NOT EXISTS cities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name_ar TEXT NOT NULL,
@@ -187,6 +198,12 @@ CREATE TABLE IF NOT EXISTS trips (
     actual_duration_mins INTEGER,
     waiting_minutes INTEGER NOT NULL DEFAULT 0,
     base_fare REAL NOT NULL,
+    base_fare_rate REAL,
+    per_km_rate REAL,
+    per_minute_rate REAL,
+    minimum_fare REAL,
+    free_waiting_minutes INTEGER,
+    waiting_fee_per_min REAL,
     distance_fare REAL NOT NULL,
     time_fare REAL NOT NULL,
     waiting_fee REAL NOT NULL DEFAULT 0.0,
@@ -527,8 +544,24 @@ def write_tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         yield conn
         conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
+
+
+def _ensure_schema_migrations(conn: sqlite3.Connection) -> None:
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(trips)").fetchall()}
+    snapshot_cols = (
+        ("base_fare_rate", "REAL"),
+        ("per_km_rate", "REAL"),
+        ("per_minute_rate", "REAL"),
+        ("minimum_fare", "REAL"),
+        ("free_waiting_minutes", "INTEGER"),
+        ("waiting_fee_per_min", "REAL"),
+    )
+    for col_name, col_type in snapshot_cols:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE trips ADD COLUMN {col_name} {col_type}")
 
 
 def init_db(db_path: str | None = None) -> None:
@@ -536,6 +569,7 @@ def init_db(db_path: str | None = None) -> None:
     try:
         conn.executescript(SCHEMA_SQL)
         with write_tx(conn):
+            _ensure_schema_migrations(conn)
             seed_database(conn)
     finally:
         conn.close()

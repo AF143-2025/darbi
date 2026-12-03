@@ -78,15 +78,24 @@ def _cache_get(conn: sqlite3.Connection, cache_key: str) -> Any | None:
 def _cache_set(conn: sqlite3.Connection, cache_key: str, kind: str, payload: Any, ttl_hours: int = 24) -> None:
     now = utc_now()
     expires = (now + timedelta(hours=ttl_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sql = """
+        INSERT OR REPLACE INTO maps_cache (cache_key, kind, payload, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?)
+    """
+    params = (cache_key, kind, json.dumps(payload, ensure_ascii=False), expires, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     try:
-        with write_tx(conn):
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO maps_cache (cache_key, kind, payload, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (cache_key, kind, json.dumps(payload, ensure_ascii=False), expires, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
-            )
+        if getattr(conn, "in_transaction", False):
+            # Never nest BEGIN IMMEDIATE inside an active transaction (avoids SQLite OperationalError + outer ROLLBACK)
+            conn.execute("SAVEPOINT darbi_maps_cache")
+            try:
+                conn.execute(sql, params)
+                conn.execute("RELEASE SAVEPOINT darbi_maps_cache")
+            except Exception:
+                conn.execute("ROLLBACK TO SAVEPOINT darbi_maps_cache")
+                conn.execute("RELEASE SAVEPOINT darbi_maps_cache")
+        else:
+            with write_tx(conn):
+                conn.execute(sql, params)
     except Exception:
         pass
 

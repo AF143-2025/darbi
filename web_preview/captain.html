@@ -225,7 +225,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label for="reg-phone" class="block font-bold text-gray-700 mb-1" data-i18n="phone_label">رقم الهاتف</label>
-                <input type="tel" id="reg-phone" value="" dir="ltr" placeholder="07XXXXXXXXX" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
+                <input type="tel" id="reg-phone" value="" dir="ltr" placeholder="07XXXXXXXXX" oninput="onRegPhoneChanged()" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
               </div>
               <div>
                 <label for="reg-city" class="block font-bold text-gray-700 mb-1" data-i18n="reg_city">المحافظة</label>
@@ -244,6 +244,25 @@
               <div>
                 <label for="reg-license-number" class="block font-bold text-gray-700 mb-1" data-i18n="reg_license_num">رقم إجازة السوق</label>
                 <input type="text" id="reg-license-number" value="" dir="ltr" placeholder="LIC-XXXXXX" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
+              </div>
+            </div>
+
+            <div id="reg-phone-otp-section" class="space-y-2">
+              <div id="reg-otp-verified-badge" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-2xl p-3 flex items-center gap-2 font-black text-xs">
+                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-i18n="reg_otp_verified">تم التحقق من رقم الهاتف بنجاح ✓</span>
+              </div>
+
+              <div id="reg-otp-box" class="bg-[#F9FAFB] border border-gray-200 rounded-2xl p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-gray-800" data-i18n="reg_otp_section_title">التحقق من رقم الهاتف (OTP)</span>
+                  <button type="button" onclick="requestRegOtp()" id="btn-reg-request-otp" class="px-3 py-1.5 rounded-xl bg-[#171717] hover:bg-[#101010] text-brandGoldLight border border-brandGold/40 text-[11px] font-black transition-all active:scale-95 disabled:opacity-50" data-i18n="reg_otp_request_btn">
+                    إرسال الرمز
+                  </button>
+                </div>
+                <div id="reg-sandbox-otp-notice" class="hidden p-2 bg-[#171717] border border-brandGold/40 text-brandGoldLight rounded-xl text-[11px] font-mono text-center font-bold"></div>
+                <input type="text" id="reg-otp" inputmode="numeric" maxlength="6" placeholder="••••" dir="ltr" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-center text-sm tracking-[0.4em] font-mono font-black text-gray-900 focus:outline-none focus:border-brandGold">
+                <p class="text-[10px] text-gray-500 font-medium" data-i18n="reg_otp_hint">أدخل رقم الهاتف واضغط إرسال الرمز لإكمال التسجيل.</p>
               </div>
             </div>
 
@@ -1266,13 +1285,15 @@
       passengerRating: 5,
       gps: { lat: null, lng: null, heading: 0, accuracy: null, address: '', watchId: null, error: null, isSimulated: false, lastSentAt: 0, lastRevLat: null, lastRevLng: null },
       maps: { radar: null, nav: null, tileMode: { radar: 'street', nav: 'street' }, layers: {}, markers: { radarCap: null, radarAcc: null, radarDest: null, surgeLayer: null, pendingLayer: null, navCap: null, navPickup: null, navDropoff: null, navRoute: null } },
-      sse: { source: null, retryDelay: 2000, reconnectTimer: null, connected: false, hasConnectedOnce: false, lastEventId: null },
+      sse: { source: null, retryDelay: 2000, reconnectTimer: null, connected: false, hasConnectedOnce: false, lastEventId: null, seq: 0 },
       audioCtx: null,
       unreadNotifs: 0,
       chatUnread: 0,
       currentTab: 'home',
       regStep: 1,
       regFiles: {},
+      registrationToken: '',
+      registrationVerifiedPhone: '',
       destSearchResults: [],
       withdrawGateway: 'zain_cash',
       walletData: null,
@@ -1304,6 +1325,10 @@
         reg_city: 'المحافظة',
         reg_national_id: 'رقم البطاقة الوطنية',
         reg_license_num: 'رقم إجازة السوق',
+        reg_otp_section_title: 'التحقق من رقم الهاتف (OTP)',
+        reg_otp_request_btn: 'إرسال الرمز',
+        reg_otp_hint: 'أدخل رقم الهاتف واضغط إرسال الرمز لإكمال التسجيل.',
+        reg_otp_verified: 'تم التحقق من رقم الهاتف بنجاح ✓',
         next_vehicle_btn: 'متابعة لبيانات المركبة',
         reg_category: 'فئة الخدمة',
         reg_make: 'الشركة الصانعة',
@@ -1507,6 +1532,10 @@
         reg_city: 'Governorate',
         reg_national_id: 'National ID Number',
         reg_license_num: 'Driver License Number',
+        reg_otp_section_title: 'Phone Verification (OTP)',
+        reg_otp_request_btn: 'Send Code',
+        reg_otp_hint: 'Enter your phone number and request an OTP code to register.',
+        reg_otp_verified: 'Phone verified via OTP ✓',
         next_vehicle_btn: 'Continue to Vehicle Info',
         reg_category: 'Service Category',
         reg_make: 'Vehicle Make',
@@ -1815,10 +1844,17 @@
       state.captain = null;
       state.vehicle = null;
       state.activeTrip = null;
+      state.registrationToken = '';
+      state.registrationVerifiedPhone = '';
+      const regOtpEl = document.getElementById('reg-otp');
+      if (regOtpEl) regOtpEl.value = '';
+      const regNotice = document.getElementById('reg-sandbox-otp-notice');
+      if (regNotice) regNotice.classList.add('hidden');
       closeSse();
       stopGpsWatch();
       state.gps.isSimulated = false;
       resetLoginOtpStep();
+      renderRegOtpState();
       loadPublicConfig();
       showScreenGate('auth');
     }
@@ -1922,6 +1958,66 @@
     }
 
     // ================= AUTH: LOGIN & 3-STEP REAL REGISTRATION =================
+    function normalizePhoneKey(raw) {
+      const digits = String(raw || '').replace(/\D/g, '');
+      if (digits.startsWith('964')) return digits.slice(3).replace(/^0+/, '');
+      return digits.replace(/^0+/, '');
+    }
+
+    function renderRegOtpState() {
+      const verified = Boolean(state.registrationToken);
+      const badge = document.getElementById('reg-otp-verified-badge');
+      const box = document.getElementById('reg-otp-box');
+      if (badge) badge.classList.toggle('hidden', !verified);
+      if (box) box.classList.toggle('hidden', verified);
+    }
+
+    function onRegPhoneChanged() {
+      if (!state.registrationToken) return;
+      const cur = normalizePhoneKey(document.getElementById('reg-phone')?.value);
+      if (cur !== state.registrationVerifiedPhone) {
+        state.registrationToken = '';
+        state.registrationVerifiedPhone = '';
+        const regOtp = document.getElementById('reg-otp');
+        if (regOtp) regOtp.value = '';
+        const notice = document.getElementById('reg-sandbox-otp-notice');
+        if (notice) notice.classList.add('hidden');
+        renderRegOtpState();
+      }
+    }
+
+    async function requestRegOtp() {
+      const phone = document.getElementById('reg-phone').value.trim();
+      if (phone.length < 10) {
+        showToast(state.lang === 'en' ? 'Enter a valid Iraqi phone number first.' : 'أدخل رقم هاتف عراقي صحيح أولاً.', 'warning');
+        return;
+      }
+      const btn = document.getElementById('btn-reg-request-otp');
+      if (btn) btn.disabled = true;
+      try {
+        const { ok, json } = await apiFetch('/captain/auth/request-otp', { method: 'POST', body: { phone }, skipAuthReset: true });
+        if (!ok) {
+          showToast(json.message || 'OTP request failed', 'error');
+          return;
+        }
+        const devCode = json.data?.demo_otp || json.data?.sandbox_otp || null;
+        const notice = document.getElementById('reg-sandbox-otp-notice');
+        if (notice) {
+          if (devCode && state.publicConfig.sandbox_otp_enabled) {
+            notice.classList.remove('hidden');
+            notice.textContent = `Sandbox OTP: ${devCode}`;
+          } else {
+            notice.classList.add('hidden');
+          }
+        }
+        const otpEl = document.getElementById('reg-otp');
+        if (otpEl) otpEl.focus();
+        showToast(json.message || (state.lang === 'en' ? 'OTP sent to your phone' : 'تم إرسال رمز التحقق'), 'success');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function switchAuthMode(mode) {
       const isLogin = mode === 'login';
       document.getElementById('auth-login-panel').classList.toggle('hidden', !isLogin);
@@ -1932,7 +2028,10 @@
       document.getElementById('auth-tab-btn-register').className = !isLogin
         ? 'min-h-[48px] py-3.5 text-xs sm:text-sm font-black bg-white text-brandGoldDark border-b-2 border-brandGold'
         : 'min-h-[48px] py-3.5 text-xs sm:text-sm font-bold text-gray-500 hover:text-gray-800';
-      if (!isLogin) populateCategoryDropdown();
+      if (!isLogin) {
+        populateCategoryDropdown();
+        renderRegOtpState();
+      }
     }
 
     async function requestCaptainOtp(isResend = false) {
@@ -1984,9 +2083,13 @@
       try {
         const { ok, status, json } = await apiFetch('/captain/auth/verify-otp', { method: 'POST', body: { phone, otp }, skipAuthReset: true });
         if (status === 404 && (json.code === 'CAPTAIN_NOT_REGISTERED' || json.data?.needs_registration)) {
+          const regPhone = json.data?.phone || phone;
+          state.registrationToken = json.data?.registration_token || '';
+          state.registrationVerifiedPhone = state.registrationToken ? normalizePhoneKey(regPhone) : '';
           showToast(json.message || 'Phone not registered as captain. Complete registration.', 'info');
           switchAuthMode('register');
-          document.getElementById('reg-phone').value = json.data?.phone || phone;
+          document.getElementById('reg-phone').value = regPhone;
+          renderRegOtpState();
           return;
         }
         if (!ok || !json.data?.token) {
@@ -2051,6 +2154,15 @@
         if (!name || phone.length < 10 || !nid || !lic) {
           showToast(state.lang === 'en' ? 'Please fill all personal & license fields.' : 'يرجى إكمال البيانات الشخصية ورقم الهوية والإجازة.', 'warning');
           return;
+        }
+        if (!state.registrationToken) {
+          const regOtp = (document.getElementById('reg-otp')?.value || '').trim();
+          if (!/^\d{4,6}$/.test(regOtp)) {
+            showToast(state.lang === 'en' ? 'Please request and enter the 4-digit phone OTP code first.' : 'يرجى طلب وإدخال رمز التحقق (OTP) المكون من 4 أرقام أولاً.', 'warning');
+            const otpEl = document.getElementById('reg-otp');
+            if (otpEl) otpEl.focus();
+            return;
+          }
         }
       } else if (step === 3) {
         const make = document.getElementById('reg-car-make').value.trim();
@@ -2153,6 +2265,12 @@
         showToast(state.lang === 'en' ? 'Please attach all 4 required KYC documents.' : 'يرجى إرفاق جميع الوثائق الأربعة المطلوبة.', 'warning');
         return;
       }
+      const regOtp = (document.getElementById('reg-otp')?.value || '').trim();
+      if (!state.registrationToken && !/^\d{4,6}$/.test(regOtp)) {
+        showToast(state.lang === 'en' ? 'Phone OTP verification is required.' : 'يرجى التحقق من رقم الهاتف عبر OTP أولاً.', 'warning');
+        goToRegStep(1);
+        return;
+      }
       const btn = document.getElementById('btn-submit-registration');
       btn.disabled = true;
       try {
@@ -2173,11 +2291,33 @@
           plate_governorate: document.getElementById('reg-plate-governorate').value.trim() || 'بغداد',
           documents: DOC_TYPES.map(dt => ({ doc_type: dt, file_url: state.regFiles[dt].file_url }))
         };
-        const { ok, json } = await apiFetch('/captain/auth/register', { method: 'POST', body: payload, skipAuthReset: true });
+        if (state.registrationToken) {
+          payload.registration_token = state.registrationToken;
+        } else {
+          payload.otp = regOtp;
+        }
+        const { ok, status, json } = await apiFetch('/captain/auth/register', { method: 'POST', body: payload, skipAuthReset: true });
         if (!ok) {
           showToast(json.message || 'Registration failed', 'error');
+          if (status === 400 || status === 422) {
+            const msg = String(json.message || '').toLowerCase();
+            if (state.registrationToken || msg.includes('otp') || msg.includes('رمز') || msg.includes('token') || msg.includes('التحقق')) {
+              state.registrationToken = '';
+              state.registrationVerifiedPhone = '';
+              const otpEl = document.getElementById('reg-otp');
+              if (otpEl) otpEl.value = '';
+              renderRegOtpState();
+              goToRegStep(1);
+            }
+          }
           return;
         }
+        state.registrationToken = '';
+        state.registrationVerifiedPhone = '';
+        const otpEl = document.getElementById('reg-otp');
+        if (otpEl) otpEl.value = '';
+        const notice = document.getElementById('reg-sandbox-otp-notice');
+        if (notice) notice.classList.add('hidden');
         if (json.data?.token) {
           state.token = json.data.token;
           localStorage.setItem(TOKEN_KEY, state.token);
@@ -3633,11 +3773,28 @@
       }
     }
 
-    function connectSse() {
+    async function connectSse() {
       if (!state.token || typeof EventSource === 'undefined') return;
       closeSse();
+      const mySeq = ++state.sse.seq;
+      const tokenSnapshot = state.token;
+      let streamAuthParam = `token=${encodeURIComponent(tokenSnapshot)}`;
+      try {
+        const { ok, status, json } = await apiFetch('/events/ticket', { method: 'POST', body: {}, skipAuthReset: true });
+        if (mySeq !== state.sse.seq || state.token !== tokenSnapshot) return;
+        if (status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        const ticket = ok ? (json.data?.ticket || json.data?.sse_ticket || json.ticket || '') : '';
+        if (ticket) {
+          streamAuthParam = `ticket=${encodeURIComponent(ticket)}`;
+        }
+      } catch (_) {
+        if (mySeq !== state.sse.seq || state.token !== tokenSnapshot) return;
+      }
       const qLast = state.sse.lastEventId ? `&last_event_id=${encodeURIComponent(state.sse.lastEventId)}` : '';
-      const es = new EventSource(`${API_BASE}/events/stream?token=${encodeURIComponent(state.token)}${qLast}`);
+      const es = new EventSource(`${API_BASE}/events/stream?${streamAuthParam}${qLast}`);
       state.sse.source = es;
 
       const onLive = () => {
@@ -3687,6 +3844,7 @@
     }
 
     function closeSse() {
+      state.sse.seq++;
       clearTimeout(state.sse.reconnectTimer);
       if (state.sse.source) {
         state.sse.source.close();

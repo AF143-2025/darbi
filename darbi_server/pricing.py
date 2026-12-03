@@ -55,23 +55,30 @@ def calculate_taxi_fare(
     pickup_lat: float,
     pickup_lng: float,
     waiting_minutes: int = 0,
+    surge_override: float | None = None,
 ) -> dict[str, Any]:
     base_fare = float(category["base_fare"])
-    distance_fare = round(distance_km * float(category["per_km_rate"]), 2)
-    time_fare = round(duration_mins * float(category["per_minute_rate"]), 2)
+    per_km_rate = float(category["per_km_rate"])
+    per_minute_rate = float(category["per_minute_rate"])
+    distance_fare = round(distance_km * per_km_rate, 2)
+    time_fare = round(duration_mins * per_minute_rate, 2)
 
     free_wait = int(category["free_waiting_minutes"] if category["free_waiting_minutes"] is not None else get_setting(conn, "free_waiting_minutes", "5"))
     wait_rate = float(category["waiting_fee_per_min"] if category["waiting_fee_per_min"] is not None else get_setting(conn, "waiting_fee_per_min", "250"))
     billable_wait = max(0, waiting_minutes - free_wait)
     waiting_fee = round(billable_wait * wait_rate, 2)
 
-    surge = determine_zone_surge(conn, pickup_lat, pickup_lng)
+    surge = round(max(1.0, float(surge_override)), 2) if surge_override is not None else determine_zone_surge(conn, pickup_lat, pickup_lng)
     subtotal = (base_fare + distance_fare + time_fare) * surge + waiting_fee
     min_fare = float(category["minimum_fare"])
     calculated_fare = round_iqd_250(max(subtotal, min_fare))
 
     return {
         "base_fare": base_fare,
+        "per_km_rate": per_km_rate,
+        "per_minute_rate": per_minute_rate,
+        "free_waiting_minutes": free_wait,
+        "waiting_fee_per_min": wait_rate,
         "distance_fare": distance_fare,
         "time_fare": time_fare,
         "waiting_fee": waiting_fee,
@@ -86,9 +93,13 @@ def calculate_commission_split(
     conn: sqlite3.Connection,
     final_fare: float,
     category: sqlite3.Row | dict[str, Any] | None = None,
+    rate_override: float | None = None,
 ) -> dict[str, float]:
-    cat_rate = category["commission_rate"] if category is not None else None
-    rate = float(cat_rate) if cat_rate is not None else float(get_setting(conn, "captain_commission_rate", "15"))
+    if rate_override is not None:
+        rate = float(rate_override)
+    else:
+        cat_rate = category["commission_rate"] if category is not None else None
+        rate = float(cat_rate) if cat_rate is not None else float(get_setting(conn, "captain_commission_rate", "15"))
     rate = max(0.0, min(100.0, rate))
     commission_amount = round((final_fare * rate) / 100.0, 2)
     captain_net = round(final_fare - commission_amount, 2)

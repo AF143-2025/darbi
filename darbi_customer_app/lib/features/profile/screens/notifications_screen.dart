@@ -115,7 +115,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          notif.title,
+                                          notif.localizedTitle(context.isAr),
                                           style: const TextStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.bold,
@@ -124,7 +124,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          notif.body,
+                                          notif.localizedBody(context.isAr),
                                           style: const TextStyle(
                                             color: AppColors.greyLight,
                                             fontSize: 12,

@@ -76,7 +76,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
 
   void _showTopUpModal() {
     double selectedAmount = 25000.0;
-    String selectedGateway = 'zaincash';
+    String selectedGateway = 'zain_cash';
     bool submitting = false;
 
     showModalBottomSheet(
@@ -157,19 +157,19 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                 ),
                 const SizedBox(height: 20),
                 _gatewayOption(
-                  id: 'zaincash',
+                  id: 'zain_cash',
                   title: context.tr('pay_zaincash'),
                   icon: Icons.account_balance_wallet,
                   selected: selectedGateway,
-                  onTap: () => setModalState(() => selectedGateway = 'zaincash'),
+                  onTap: () => setModalState(() => selectedGateway = 'zain_cash'),
                 ),
                 const SizedBox(height: 8),
                 _gatewayOption(
-                  id: 'qicard',
+                  id: 'qi_card',
                   title: context.tr('pay_qicard'),
                   icon: Icons.credit_card,
                   selected: selectedGateway,
-                  onTap: () => setModalState(() => selectedGateway = 'qicard'),
+                  onTap: () => setModalState(() => selectedGateway = 'qi_card'),
                 ),
                 const SizedBox(height: 22),
                 DarbiButton(
@@ -178,10 +178,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   onPressed: () async {
                     setModalState(() => submitting = true);
                     try {
-                      final updated = await _apiClient.topUpWallet(selectedAmount, selectedGateway);
+                      final updated = await _apiClient.topUpWallet(
+                        selectedAmount,
+                        selectedGateway,
+                        existingTransactions: _wallet?.transactions,
+                      );
                       if (ctx.mounted) Navigator.pop(ctx);
                       if (mounted) {
                         setState(() => _wallet = updated);
+                        unawaited(_fetchWallet());
                         await ref.read(authProvider.notifier).refreshProfile();
                       }
                     } on ApiException catch (e) {

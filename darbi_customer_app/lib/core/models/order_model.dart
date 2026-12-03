@@ -4,7 +4,7 @@ class OrderItemModel {
   final double unitPrice;
   final double total;
 
-  OrderItemModel({
+  const OrderItemModel({
     required this.name,
     required this.quantity,
     required this.unitPrice,
@@ -13,8 +13,8 @@ class OrderItemModel {
 
   factory OrderItemModel.fromJson(Map<String, dynamic> json) {
     return OrderItemModel(
-      name: json['name'] ?? json['product_name_ar'] ?? '',
-      quantity: json['quantity'] ?? 1,
+      name: (json['name'] ?? json['product_name_ar'] ?? '').toString(),
+      quantity: (json['quantity'] is num) ? (json['quantity'] as num).toInt() : 1,
       unitPrice: (json['unit_price'] is num) ? (json['unit_price'] as num).toDouble() : 0.0,
       total: (json['total'] is num)
           ? (json['total'] as num).toDouble()
@@ -27,7 +27,7 @@ class OrderModel {
   final int id;
   final String orderNumber;
   final String orderType; // food, market
-  final String status; // confirmed, preparing, ready_for_pickup, out_for_delivery, delivered
+  final String status; // pending, confirmed, preparing, ready_for_pickup, out_for_delivery, delivered
   final String shopName;
   final String? shopLogo;
   final String deliveryAddress;
@@ -39,7 +39,7 @@ class OrderModel {
   final List<OrderItemModel> items;
   final String? createdAt;
 
-  OrderModel({
+  const OrderModel({
     required this.id,
     required this.orderNumber,
     required this.orderType,
@@ -57,23 +57,27 @@ class OrderModel {
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
-    var rawItems = json['items'] as List? ?? [];
-    var shop = json['shop'] ?? {};
+    final rawItems = json['items'] as List? ?? [];
+    final shop = json['shop'] is Map ? json['shop'] as Map : const {};
     return OrderModel(
-      id: json['id'] ?? 0,
-      orderNumber: json['order_number'] ?? '',
-      orderType: json['order_type'] ?? 'food',
-      status: json['status'] ?? 'confirmed',
-      shopName: shop['name_ar'] ?? json['shop_name'] ?? 'مطعم داربي',
-      shopLogo: shop['logo_url'],
-      deliveryAddress: json['delivery_address'] ?? 'بغداد، العراق',
+      id: (json['id'] ?? json['order_id'] ?? 0) is num
+          ? ((json['id'] ?? json['order_id'] ?? 0) as num).toInt()
+          : 0,
+      orderNumber: (json['order_number'] ?? '').toString(),
+      orderType: (json['order_type'] ?? 'food').toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      shopName: (shop['name_ar'] ?? json['shop_name'] ?? '').toString(),
+      shopLogo: shop['logo_url']?.toString(),
+      deliveryAddress: (json['delivery_address'] ?? '').toString(),
       subtotal: (json['subtotal'] is num) ? (json['subtotal'] as num).toDouble() : 0.0,
-      deliveryFee: (json['delivery_fee'] is num) ? (json['delivery_fee'] as num).toDouble() : 2500.0,
+      deliveryFee: (json['delivery_fee'] is num) ? (json['delivery_fee'] as num).toDouble() : 0.0,
       totalAmount: (json['total_amount'] is num) ? (json['total_amount'] as num).toDouble() : 0.0,
-      currency: json['currency'] ?? 'IQD',
-      estimatedDeliveryMins: json['estimated_delivery_mins'] ?? 30,
-      items: rawItems.map((i) => OrderItemModel.fromJson(i)).toList(),
-      createdAt: json['created_at'],
+      currency: (json['currency'] ?? 'IQD').toString(),
+      estimatedDeliveryMins: (json['estimated_delivery_mins'] is num)
+          ? (json['estimated_delivery_mins'] as num).toInt()
+          : 30,
+      items: rawItems.whereType<Map<String, dynamic>>().map(OrderItemModel.fromJson).toList(),
+      createdAt: json['created_at']?.toString(),
     );
   }
 }
