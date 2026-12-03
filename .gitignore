@@ -1,0 +1,21 @@
+# Python & SQLite runtime
+__pycache__/
+*.py[cod]
+.pytest_cache/
+darbi_server/darbi.db*
+darbi_server/*.db*
+.env
+
+# Tunnel & runtime logs
+web_preview/tunnel.log
+web_preview/current_tunnel.txt
+web_preview/ssh_out.txt
+web_preview/ssh_err.txt
+tests/screenshots/
+
+# Flutter / IDE
+.dart_tool/
+.packages
+build/
+.idea/
+.vscode/

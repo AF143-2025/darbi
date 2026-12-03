@@ -1,0 +1,385 @@
+"""Authentication, OTP, Captain registration, and public config handlers."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import timedelta
+from typing import Any
+
+from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS
+from ..db import get_setting, log_audit, write_tx
+from ..events import BROKER
+from ..http_utils import ApiError, extract_bearer_token, ok
+from ..pricing import ensure_wallet
+from ..security import (
+    generate_otp_code,
+    hash_otp,
+    issue_auth_token,
+    normalize_iraqi_phone,
+    parse_iso,
+    revoke_token,
+    utc_now,
+    utc_now_iso,
+    verify_password,
+)
+from ..serializers import create_notification, format_captain, format_user_summary
+
+
+def handle_health(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
+    conn.execute("SELECT 1").fetchone()
+    return ok({"status": "healthy", "timestamp": utc_now_iso()}, "DARBI Central Server OK")
+
+
+def handle_public_config(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
+    cats = conn.execute("SELECT * FROM vehicle_categories WHERE is_active = 1 ORDER BY sort_order, id").fetchall()
+    zones = conn.execute("SELECT id, name_ar, name_en, center_lat, center_lng, radius_km, surge_multiplier FROM zones WHERE is_active = 1 ORDER BY id").fetchall()
+    return ok({
+        "app_name": get_setting(conn, "app_name", "DARBI | دَرْبي"),
+        "support_phone": get_setting(conn, "support_phone", "+9647800000000"),
+        "currency": get_setting(conn, "currency", "IQD"),
+        "captain_commission_rate": float(get_setting(conn, "captain_commission_rate", "15")),
+        "free_waiting_minutes": int(float(get_setting(conn, "free_waiting_minutes", "5"))),
+        "waiting_fee_per_min": float(get_setting(conn, "waiting_fee_per_min", "250")),
+        "sandbox_otp_enabled": get_setting(conn, "sandbox_otp_enabled", "1") == "1",
+        "trip_search_timeout_seconds": int(float(get_setting(conn, "trip_search_timeout_seconds", "90"))),
+        "trip_statuses": [
+            "pending", "accepted", "arriving", "arrived", "waiting",
+            "in_progress", "completed", "payment_confirmed", "cancelled", "no_driver_found",
+        ],
+        "categories": [dict(c) for c in cats],
+        "zones": [dict(z) for z in zones],
+    })
+
+
+def _request_otp_for_role(conn: sqlite3.Connection, body: dict[str, Any], role: str) -> tuple[int, dict[str, Any]]:
+    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    if not phone:
+        raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح مثل 07701234567 أو 07801234567")
+
+    cutoff = (utc_now() - timedelta(seconds=OTP_RATE_LIMIT_WINDOW_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recent = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM otp_codes WHERE phone = ? AND role = ? AND created_at >= ?",
+        (phone, role, cutoff),
+    ).fetchone()["cnt"]
+    if recent >= OTP_RATE_LIMIT_MAX:
+        raise ApiError(429, "تم تجاوز الحد المسموح لطلبات رمز التحقق، يرجى الانتظار")
+
+    otp = generate_otp_code()
+    now = utc_now()
+    expires = (now + timedelta(seconds=OTP_TTL_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO otp_codes (phone, role, code_hash, attempts, expires_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            (phone, role, hash_otp(phone, role, otp), expires, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
+        )
+
+    data: dict[str, Any] = {"phone": phone, "expires_in_seconds": OTP_TTL_SECONDS}
+    if get_setting(conn, "sandbox_otp_enabled", "1") == "1":
+        data["demo_otp"] = otp
+    return ok(data, "تم إرسال رمز التحقق بنجاح إلى هاتفك")
+
+
+def _verify_otp_row(conn: sqlite3.Connection, phone: str, otp: str, role: str) -> None:
+    if not otp or len(otp) != 4 or not otp.isdigit():
+        raise ApiError(422, "رمز التحقق يجب أن يتكون من 4 أرقام")
+
+    row = conn.execute(
+        "SELECT * FROM otp_codes WHERE phone = ? AND role = ? AND verified_at IS NULL ORDER BY id DESC LIMIT 1",
+        (phone, role),
+    ).fetchone()
+    if not row:
+        raise ApiError(400, "لا يوجد رمز تحقق صالح، يرجى طلب رمز جديد")
+    exp = parse_iso(row["expires_at"])
+    if exp and utc_now() > exp:
+        raise ApiError(400, "رمز التحقق منتهي الصلاحية، يرجى طلب رمز جديد")
+    if int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
+        raise ApiError(429, "تم استنفاد محاولات التحقق، يرجى طلب رمز جديد")
+
+    expected = hash_otp(phone, role, otp)
+    if expected != row["code_hash"]:
+        with write_tx(conn):
+            conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
+        raise ApiError(400, "رمز التحقق غير صحيح، يرجى المحاولة مرة أخرى")
+
+    with write_tx(conn):
+        conn.execute("UPDATE otp_codes SET verified_at = ? WHERE id = ?", (utc_now_iso(), row["id"]))
+
+
+def handle_customer_request_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    return _request_otp_for_role(conn, body, "customer")
+
+
+def handle_customer_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    if not phone:
+        raise ApiError(422, "رقم الهاتف العراقي غير صحيح")
+    otp = str(body.get("otp", "")).strip()
+    _verify_otp_row(conn, phone, otp, "customer")
+
+    name = str(body.get("name") or "").strip()
+    fcm_token = body.get("fcm_token")
+
+    with write_tx(conn):
+        user = conn.execute("SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL", (phone,)).fetchone()
+        if user:
+            if user["role"] != "customer":
+                raise ApiError(403, "رقم الهاتف مسجل لدور مختلف في المنصة")
+            if user["status"] != "active":
+                raise ApiError(403, "الحساب موقوف أو غير نشط")
+            updates = ["phone_verified_at = ?", "updated_at = ?"]
+            params: list[Any] = [utc_now_iso(), utc_now_iso()]
+            if name:
+                updates.append("name = ?")
+                params.append(name)
+            if fcm_token:
+                updates.append("fcm_token = ?")
+                params.append(str(fcm_token))
+            params.append(user["id"])
+            conn.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
+            user_id = int(user["id"])
+        else:
+            now = utc_now_iso()
+            cur = conn.execute(
+                """
+                INSERT INTO users (name, phone, role, status, rating, locale, fcm_token, phone_verified_at, created_at, updated_at)
+                VALUES (?, ?, 'customer', 'active', 5.0, 'ar', ?, ?, ?, ?)
+                """,
+                (name or "زبون داربي", phone, fcm_token, now, now, now),
+            )
+            user_id = int(cur.lastrowid)
+
+        ensure_wallet(conn, user_id)
+        token = issue_auth_token(conn, user_id, "customer", "darbi_customer_token")
+        user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+    return ok({
+        "token": token,
+        "user": format_user_summary(conn, user_row),
+    }, "تم تسجيل الدخول بنجاح، مرحباً بك في دَرْبي")
+
+
+def handle_captain_request_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    return _request_otp_for_role(conn, body, "captain")
+
+
+def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    if not phone:
+        raise ApiError(422, "رقم الهاتف العراقي غير صحيح")
+    otp = str(body.get("otp", "")).strip()
+    _verify_otp_row(conn, phone, otp, "captain")
+
+    user = conn.execute("SELECT * FROM users WHERE phone = ? AND deleted_at IS NULL", (phone,)).fetchone()
+    if not user:
+        return 404, {
+            "success": False,
+            "code": "CAPTAIN_NOT_REGISTERED",
+            "message": "رقم الهاتف غير مسجل ككابتن، يرجى إكمال استمارة تسجيل الكابتن",
+            "data": {"phone": phone, "needs_registration": True},
+        }
+    if user["role"] != "captain":
+        raise ApiError(403, "رقم الهاتف مسجل لدور مختلف في المنصة")
+    if user["status"] != "active":
+        raise ApiError(403, "حساب الكابتن موقوف")
+
+    cap = conn.execute("SELECT * FROM captains WHERE user_id = ?", (user["id"],)).fetchone()
+    if not cap:
+        raise ApiError(404, "ملف الكابتن غير مكتمل، يرجى إكمال التسجيل", code="CAPTAIN_NOT_REGISTERED", data={"phone": phone, "needs_registration": True})
+
+    with write_tx(conn):
+        ensure_wallet(conn, int(user["id"]))
+        token = issue_auth_token(conn, int(user["id"]), "captain", "darbi_captain_token")
+
+    return ok({
+        "token": token,
+        "needs_registration": False,
+        "user": format_user_summary(conn, user),
+        "captain": format_captain(conn, cap),
+    }, "تم تسجيل دخول الكابتن بنجاح")
+
+
+def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    name = str(body.get("name", "")).strip()
+    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    if len(name) < 2:
+        raise ApiError(422, "يرجى إدخال اسم الكابتن الكامل")
+    if not phone:
+        raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح")
+
+    if body.get("otp"):
+        _verify_otp_row(conn, phone, str(body.get("otp")).strip(), "captain")
+
+    veh = body.get("vehicle") if isinstance(body.get("vehicle"), dict) else {}
+    cat_id = body.get("vehicle_category_id") or veh.get("vehicle_category_id")
+    cat_code = body.get("category_code") or veh.get("category_code")
+    if not cat_id and cat_code:
+        cat_row = conn.execute("SELECT id FROM vehicle_categories WHERE code = ?", (str(cat_code),)).fetchone()
+        cat_id = cat_row["id"] if cat_row else None
+    if not cat_id:
+        cat_row = conn.execute("SELECT id FROM vehicle_categories WHERE is_active = 1 ORDER BY sort_order LIMIT 1").fetchone()
+        cat_id = cat_row["id"] if cat_row else None
+
+    cat_exists = conn.execute("SELECT id FROM vehicle_categories WHERE id = ?", (cat_id,)).fetchone()
+    if not cat_exists:
+        raise ApiError(422, "فئة المركبة غير صالحة")
+
+    make = str(body.get("brand") or body.get("make") or veh.get("brand") or veh.get("make") or "").strip()
+    model = str(body.get("model") or veh.get("model") or "").strip()
+    plate_number = str(body.get("plate_number") or veh.get("plate_number") or "").strip()
+    color = str(body.get("color") or veh.get("color") or "أبيض").strip()
+    plate_letter = str(body.get("plate_letter") or veh.get("plate_letter") or "").strip() or None
+    plate_gov = str(body.get("plate_governorate") or veh.get("plate_governorate") or "بغداد").strip()
+    try:
+        year = int(body.get("year") or veh.get("year") or 2022)
+    except (TypeError, ValueError) as exc:
+        raise ApiError(422, "سنة الصنع غير صالحة") from exc
+
+    if not make or not model or not plate_number:
+        raise ApiError(422, "يرجى إدخال نوع المركبة وموديلها ورقم اللوحة")
+
+    city_id = body.get("city_id")
+    if not city_id:
+        c_row = conn.execute("SELECT id FROM cities WHERE name_en = 'Baghdad'").fetchone()
+        city_id = c_row["id"] if c_row else None
+
+    raw_docs = body.get("documents")
+    doc_items: list[tuple[str, str]] = []
+    allowed_doc_types = {"national_id", "driver_license", "vehicle_registration", "vehicle_photo", "profile_photo"}
+    if isinstance(raw_docs, list):
+        for item in raw_docs:
+            if isinstance(item, dict) and item.get("doc_type") in allowed_doc_types and item.get("file_url"):
+                url = str(item["file_url"])
+                if len(url) > 2_000_000:
+                    raise ApiError(422, "حجم ملف الوثيقة يتجاوز الحد المسموح")
+                doc_items.append((item["doc_type"], url))
+    elif isinstance(raw_docs, dict):
+        for k, v in raw_docs.items():
+            if k in allowed_doc_types and v:
+                url = str(v)
+                if len(url) > 2_000_000:
+                    raise ApiError(422, "حجم ملف الوثيقة يتجاوز الحد المسموح")
+                doc_items.append((k, url))
+
+    now = utc_now_iso()
+    with write_tx(conn):
+        existing = conn.execute("SELECT id, role FROM users WHERE phone = ? AND deleted_at IS NULL", (phone,)).fetchone()
+        if existing:
+            raise ApiError(409, "رقم الهاتف مسجل مسبقاً في المنصة")
+
+        cur_u = conn.execute(
+            """
+            INSERT INTO users (name, phone, role, status, rating, locale, phone_verified_at, created_at, updated_at)
+            VALUES (?, ?, 'captain', 'active', 5.0, 'ar', ?, ?, ?)
+            """,
+            (name, phone, now, now, now),
+        )
+        user_id = int(cur_u.lastrowid)
+        ensure_wallet(conn, user_id)
+
+        cur_c = conn.execute(
+            """
+            INSERT INTO captains (
+                user_id, city_id, national_id_number, license_number, is_active, is_online,
+                verification_status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 1, 0, 'pending', ?, ?)
+            """,
+            (user_id, city_id, body.get("national_id_number"), body.get("license_number"), now, now),
+        )
+        cap_id = int(cur_c.lastrowid)
+
+        conn.execute(
+            """
+            INSERT INTO captain_vehicles (
+                captain_id, vehicle_category_id, make, model, year, color,
+                plate_number, plate_letter, plate_governorate, is_active, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (cap_id, int(cat_id), make, model, year, color, plate_number, plate_letter, plate_gov, now, now),
+        )
+
+        for dtype, furl in doc_items:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO captain_documents (captain_id, doc_type, file_url, status, created_at, updated_at)
+                VALUES (?, ?, ?, 'pending', ?, ?)
+                """,
+                (cap_id, dtype, furl, now, now),
+            )
+
+        token = issue_auth_token(conn, user_id, "captain", "darbi_captain_token")
+        log_audit(conn, user_id, "captain.registered", "captain", cap_id, {"plate_number": plate_number})
+        user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        cap_row = conn.execute("SELECT * FROM captains WHERE id = ?", (cap_id,)).fetchone()
+        cap_payload = format_captain(conn, cap_row)
+
+        admins = conn.execute("SELECT id FROM users WHERE role = 'admin' AND status = 'active'").fetchall()
+        for adm in admins:
+            create_notification(
+                conn,
+                int(adm["id"]),
+                "طلب توثيق كابتن جديد",
+                "New Captain KYC Submission",
+                f"تقدم الكابتن {name} ({make} {model}) للمراجعة والموافقة.",
+                f"Captain {name} ({make} {model}) submitted KYC for review.",
+                "kyc.submitted",
+                {"captain_id": cap_id},
+                emit_sse=False,
+            )
+
+    BROKER.publish("kyc.updated", {"action": "submitted", "captain": cap_payload}, roles=["admin"])
+    return ok({
+        "token": token,
+        "user": format_user_summary(conn, user_row),
+        "captain": cap_payload,
+    }, "تم تسجيل حساب الكابتن بنجاح وهو الآن قيد مراجعة الإدارة (KYC)", status=201)
+
+
+def _issue_admin_session(conn: sqlite3.Connection, user: sqlite3.Row, audit_action: str, message: str) -> tuple[int, dict[str, Any]]:
+    if user["status"] != "active":
+        raise ApiError(403, "حساب الإدارة غير نشط")
+
+    with write_tx(conn):
+        token = issue_auth_token(conn, int(user["id"]), user["role"], "darbi_admin_token")
+        log_audit(conn, int(user["id"]), audit_action, "user", int(user["id"]))
+
+    return ok({
+        "token": token,
+        "user": format_user_summary(conn, user),
+    }, message)
+
+
+def handle_admin_login(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    email = str(body.get("email", "")).strip().lower()
+    password = str(body.get("password", ""))
+    if not email or not password:
+        raise ApiError(422, "البريد الإلكتروني وكلمة المرور مطلوبان")
+
+    user = conn.execute(
+        "SELECT * FROM users WHERE LOWER(email) = ? AND role IN ('admin', 'dispatcher') AND deleted_at IS NULL",
+        (email,),
+    ).fetchone()
+    if not user or not verify_password(password, user["password_hash"]):
+        raise ApiError(401, "بيانات الدخول غير صحيحة")
+
+    return _issue_admin_session(conn, user, "admin.login", "تم تسجيل دخول الإدارة بنجاح")
+
+
+def handle_admin_demo_login(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
+    if get_setting(conn, "sandbox_otp_enabled", "1") != "1":
+        raise ApiError(403, "تسجيل الدخول التجريبي معطّل في وضع الإنتاج", code="SANDBOX_DISABLED")
+
+    user = conn.execute(
+        "SELECT * FROM users WHERE LOWER(email) = 'admin@darbi.iq' AND role = 'admin' AND deleted_at IS NULL"
+    ).fetchone()
+    if not user:
+        raise ApiError(404, "حساب الإدارة التجريبي غير موجود")
+
+    return _issue_admin_session(conn, user, "admin.demo_login", "تم تسجيل الدخول التجريبي للإدارة بنجاح")
+
+
+def handle_logout(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
+    token = extract_bearer_token(headers)
+    if token:
+        with write_tx(conn):
+            revoke_token(conn, token)
+    return ok(message="تم تسجيل الخروج بنجاح")
