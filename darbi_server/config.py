@@ -127,6 +127,112 @@ def map_language() -> str:
     """Preferred language for map provider results (default Arabic UI)."""
     return os.environ.get("DARBI_MAP_LANGUAGE", "ar").strip() or "ar"
 
+# --- Global phone / currency / locale ------------------------------------
+# One deployment serves one default market, but phone numbers are accepted
+# worldwide in E.164. Operators configure the local defaults via env:
+#   DARBI_DEFAULT_COUNTRY_CODE=+964   (local numbers get this prefix)
+#   DARBI_CURRENCY=IQD                (ISO 4217 code for new money rows)
+#   DARBI_CURRENCY_SYMBOL=د.ع         (display symbol)
+#   DARBI_LOCALE=ar_IQ                (BCP-47-ish, underscore form)
+# Defaults preserve the historic Iraqi deployment. When an env var is set
+# it takes precedence over the matching admin system_setting; when it is
+# unset the admin setting (seeded from these defaults) applies. Invalid
+# values raise ValueError so the server fails closed at startup.
+
+DEFAULT_COUNTRY_CODE = "+964"
+DEFAULT_CURRENCY = "IQD"
+DEFAULT_CURRENCY_SYMBOL = "د.ع"
+DEFAULT_LOCALE = "ar_IQ"
+
+
+def _env_override(name: str) -> str | None:
+    raw = os.environ.get(name, "").strip()
+    return raw or None
+
+
+def normalize_country_code(raw: str) -> str:
+    """Normalize '+964' / '964' / '00964' to '+964'; raise on invalid."""
+    value = re.sub(r"[\s\-()]", "", str(raw or "").strip())
+    if value.startswith("00"):
+        value = "+" + value[2:]
+    elif value and not value.startswith("+"):
+        value = "+" + value
+    if not re.fullmatch(r"\+[1-9][0-9]{0,2}", value):
+        raise ValueError(
+            "DARBI_DEFAULT_COUNTRY_CODE must be an E.164 country calling "
+            "code such as +964, +971, +44 or +1"
+        )
+    return value
+
+
+def default_country_code() -> str:
+    """Configured default calling code for local-format numbers."""
+    raw = _env_override("DARBI_DEFAULT_COUNTRY_CODE")
+    return normalize_country_code(raw) if raw else DEFAULT_COUNTRY_CODE
+
+
+def country_code_env_override() -> str | None:
+    raw = _env_override("DARBI_DEFAULT_COUNTRY_CODE")
+    return normalize_country_code(raw) if raw else None
+
+
+def normalize_currency_code(raw: str) -> str:
+    value = str(raw or "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", value):
+        raise ValueError("DARBI_CURRENCY must be a 3-letter ISO 4217 code such as IQD, AED or USD")
+    return value
+
+
+def currency_code() -> str:
+    raw = _env_override("DARBI_CURRENCY")
+    return normalize_currency_code(raw) if raw else DEFAULT_CURRENCY
+
+
+def currency_env_override() -> str | None:
+    raw = _env_override("DARBI_CURRENCY")
+    return normalize_currency_code(raw) if raw else None
+
+
+def currency_symbol() -> str:
+    raw = _env_override("DARBI_CURRENCY_SYMBOL")
+    if raw is None:
+        return DEFAULT_CURRENCY_SYMBOL
+    if len(raw) > 12:
+        raise ValueError("DARBI_CURRENCY_SYMBOL must be at most 12 characters")
+    return raw
+
+
+def currency_symbol_env_override() -> str | None:
+    return currency_symbol() if _env_override("DARBI_CURRENCY_SYMBOL") else None
+
+
+def normalize_locale(raw: str) -> str:
+    value = str(raw or "").strip().replace("-", "_")
+    m = re.fullmatch(r"([A-Za-z]{2,3})(?:_([A-Za-z]{2,4}))?", value)
+    if not m:
+        raise ValueError("DARBI_LOCALE must look like ar_IQ, ar_AE or en_US")
+    lang, region = m.group(1).lower(), m.group(2)
+    return f"{lang}_{region.upper()}" if region else lang
+
+
+def app_locale() -> str:
+    raw = _env_override("DARBI_LOCALE")
+    return normalize_locale(raw) if raw else DEFAULT_LOCALE
+
+
+def locale_env_override() -> str | None:
+    raw = _env_override("DARBI_LOCALE")
+    return normalize_locale(raw) if raw else None
+
+
+def validate_global_config() -> None:
+    """Fail closed at startup on malformed global phone/currency config."""
+    default_country_code()
+    currency_code()
+    currency_symbol()
+    app_locale()
+
+
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 5
 OTP_RATE_LIMIT_MAX = 5

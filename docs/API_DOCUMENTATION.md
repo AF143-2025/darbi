@@ -41,6 +41,13 @@
 
 - `GET /api/v1/health` -> فحص صحة الخادم وقاعدة البيانات.
 - `GET /api/v1/config/public` -> الإعدادات العامة، فئات المركبات، مناطق الذروة، حالات الرحلة، و`service_area` (`{mode: global|bbox, bbox}`).
+  يشمل أيضاً عقد الهاتف/العملة/اللغة العالمي: `default_country_code`
+  (الافتراضي `+964`)، `currency` (`IQD`)، `currency_symbol` (`د.ع`)،
+  `locale` (`ar_IQ`) — من متغيرات `DARBI_DEFAULT_COUNTRY_CODE` /
+  `DARBI_CURRENCY` / `DARBI_CURRENCY_SYMBOL` / `DARBI_LOCALE` عند ضبطها
+  (تتقدم على إعدادات الإدارة)، وإلا من إعدادات الإدارة. أرقام الهاتف
+  في كل نقاط OTP/الطلبات تُقبل بصيغة E.164 عالمية (`+` ثم 7–15 رقماً)
+  أو بصيغة محلية تُكمَل برمز الدولة الافتراضي، وتُخزَّن بصيغة E.164.
 - `GET /api/v1/maps/search?q=<query>&lat=<lat>&lng=<lng>` -> بحث أماكن **عالمي** مخبأ
   (Google Places إذا توفر `GOOGLE_MAPS_API_KEY`، وإلا Nominatim / Photon)؛
   `lat`/`lng` اختياريان معاً كانحياز للموقع لا قيداً، ولا قيد بلد إلا إن ضبط

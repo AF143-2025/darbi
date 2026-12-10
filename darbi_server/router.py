@@ -10,7 +10,8 @@ from typing import Any
 
 from .handlers import admin_handlers, auth_handlers, captain_handlers, customer_handlers, shared_handlers
 from .http_utils import ApiError, fail
-from .security import RATE_LIMITER, normalize_iraqi_phone
+from .db import resolved_default_country_code
+from .security import RATE_LIMITER, normalize_phone
 
 logger = logging.getLogger("darbi.router")
 
@@ -91,7 +92,7 @@ def _route(
     if method == "POST" and path == "/api/v1/customer/auth/verify-otp":
         _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
         raw_phone = str(body.get("phone", "")).strip()
-        norm_phone = normalize_iraqi_phone(raw_phone) or raw_phone[:20]
+        norm_phone = normalize_phone(raw_phone, resolved_default_country_code(conn)) or raw_phone[:20]
         _enforce_rate_limit(f"verify_otp:customer:{client_ip}:{norm_phone}", limit=10, window_seconds=300, msg="تم تجاوز محاولات التحقق لهذا الرقم، يرجى الانتظار")
         return auth_handlers.handle_customer_verify_otp(conn, body)
 
@@ -164,7 +165,7 @@ def _route(
     if method == "POST" and path == "/api/v1/captain/auth/verify-otp":
         _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
         raw_phone = str(body.get("phone", "")).strip()
-        norm_phone = normalize_iraqi_phone(raw_phone) or raw_phone[:20]
+        norm_phone = normalize_phone(raw_phone, resolved_default_country_code(conn)) or raw_phone[:20]
         _enforce_rate_limit(f"verify_otp:captain:{client_ip}:{norm_phone}", limit=10, window_seconds=300, msg="تم تجاوز محاولات التحقق لهذا الرقم، يرجى الانتظار")
         return auth_handlers.handle_captain_verify_otp(conn, body)
     if method == "POST" and path == "/api/v1/captain/auth/register":

@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 from typing import Any
 
-from .db import get_setting
+from .db import get_setting, resolved_currency, resolved_currency_symbol
 from .security import parse_iso, utc_now, utc_now_iso
 
 
@@ -28,6 +28,7 @@ def estimate_duration_mins(distance_km: float) -> int:
 
 
 def round_iqd_250(amount: float) -> float:
+    """Round up to the next 250 (historic IQD cash step; kept for all currencies)."""
     if amount <= 0:
         return 0.0
     return float(math.ceil((amount - 1e-6) / 250.0) * 250)
@@ -85,7 +86,7 @@ def calculate_taxi_fare(
         "surge_multiplier": surge,
         "minimum_fare": min_fare,
         "calculated_fare": calculated_fare,
-        "currency": get_setting(conn, "currency", "IQD"),
+        "currency": resolved_currency(conn),
     }
 
 
@@ -147,7 +148,7 @@ def validate_and_calc_coupon(
     if vu and now > vu:
         return None, 0.0, "كود الخصم منتهي الصلاحية"
     if float(row["min_spend"]) > 0 and amount < float(row["min_spend"]):
-        return None, 0.0, f"الحد الأدنى لاستخدام الكوبون هو {int(row['min_spend']):,} د.ع"
+        return None, 0.0, f"الحد الأدنى لاستخدام الكوبون هو {int(row['min_spend']):,} {resolved_currency_symbol(conn)}"
     if row["service_type"] != "all" and row["service_type"] != service_type:
         return None, 0.0, "كود الخصم لا ينطبق على هذه الخدمة"
 
@@ -166,8 +167,8 @@ def ensure_wallet(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
         return dict(row)
     now = utc_now_iso()
     conn.execute(
-        "INSERT INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, 'IQD', 0, 1, ?, ?)",
-        (user_id, now, now),
+        "INSERT INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, ?, 0, 1, ?, ?)",
+        (user_id, resolved_currency(conn), now, now),
     )
     return dict(conn.execute("SELECT * FROM wallets WHERE user_id = ?", (user_id,)).fetchone())
 
@@ -198,9 +199,9 @@ def wallet_credit(
         INSERT INTO wallet_transactions (
             transaction_number, wallet_id, type, category, amount, balance_after,
             currency, reference_id, description_ar, description_en, status, created_at
-        ) VALUES (?, ?, 'credit', ?, ?, ?, 'IQD', ?, ?, ?, 'completed', ?)
+        ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?, ?, ?, 'completed', ?)
         """,
-        (txn_num, wallet["id"], category, round(amount, 2), new_balance, reference_id, desc_ar, desc_en, now),
+        (txn_num, wallet["id"], category, round(amount, 2), new_balance, resolved_currency(conn), reference_id, desc_ar, desc_en, now),
     )
     return dict(conn.execute("SELECT * FROM wallet_transactions WHERE id = ?", (cur.lastrowid,)).fetchone())
 
@@ -233,9 +234,9 @@ def wallet_debit(
         INSERT INTO wallet_transactions (
             transaction_number, wallet_id, type, category, amount, balance_after,
             currency, reference_id, description_ar, description_en, status, created_at
-        ) VALUES (?, ?, 'debit', ?, ?, ?, 'IQD', ?, ?, ?, 'completed', ?)
+        ) VALUES (?, ?, 'debit', ?, ?, ?, ?, ?, ?, ?, 'completed', ?)
         """,
-        (txn_num, wallet["id"], category, round(amount, 2), new_balance, reference_id, desc_ar, desc_en, now),
+        (txn_num, wallet["id"], category, round(amount, 2), new_balance, resolved_currency(conn), reference_id, desc_ar, desc_en, now),
     )
     return dict(conn.execute("SELECT * FROM wallet_transactions WHERE id = ?", (cur.lastrowid,)).fetchone())
 

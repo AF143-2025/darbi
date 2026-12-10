@@ -45,6 +45,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="stylesheet" href="darbi-theme.css">
   <script src="darbi-map.js"></script>
+  <script src="darbi-config.js"></script>
 
   <style>
     * {
@@ -157,10 +158,10 @@
 
           <div id="login-phone-step" class="space-y-4">
             <div class="space-y-1.5">
-              <label for="login-phone" class="block text-xs font-bold text-gray-700" data-i18n="phone_label">رقم الهاتف العراقي</label>
+              <label for="login-phone" class="block text-xs font-bold text-gray-700" data-i18n="phone_label">رقم الهاتف</label>
               <div class="flex items-center gap-2" dir="ltr">
-                <span class="px-3 py-3 bg-gray-100 border border-gray-200 rounded-xl font-mono font-bold text-xs text-gray-700">+964</span>
-                <input type="tel" id="login-phone" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXXX" class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
+                <span class="px-3 py-3 bg-gray-100 border border-gray-200 rounded-xl font-mono font-bold text-xs text-gray-700" data-darbi-country-code>+964</span>
+                <input type="tel" id="login-phone" inputmode="tel" autocomplete="tel" data-darbi-phone-input placeholder="07701234567" class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
               </div>
             </div>
 
@@ -231,7 +232,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label for="reg-phone" class="block font-bold text-gray-700 mb-1" data-i18n="phone_label">رقم الهاتف</label>
-                <input type="tel" id="reg-phone" value="" dir="ltr" placeholder="07XXXXXXXXX" oninput="onRegPhoneChanged()" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
+                <input type="tel" id="reg-phone" value="" dir="ltr" data-darbi-phone-input placeholder="07701234567" oninput="onRegPhoneChanged()" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
               </div>
               <div>
                 <label for="reg-gender" class="block font-bold text-gray-700 mb-1">الجنس (لأغراض فئة نواعم)</label>
@@ -1327,7 +1328,7 @@
         auth_tab_register: 'التقديم ككابتن جديد',
         login_title: 'مرحباً بك في دَرْبي كابتن',
         login_subtitle: 'أدخل رقم هاتفك المسجل لاستلام رمز التحقق والبدء بالعمل.',
-        phone_label: 'رقم الهاتف العراقي',
+        phone_label: 'رقم الهاتف',
         send_otp_btn: 'إرسال رمز التحقق',
         otp_sent_to: 'تم إرسال الرمز إلى',
         change_phone: 'تغيير الرقم',
@@ -1534,7 +1535,7 @@
         auth_tab_register: 'Apply as Captain',
         login_title: 'Welcome to DARBI Captain',
         login_subtitle: 'Enter your registered phone number to receive an OTP code.',
-        phone_label: 'Iraqi Phone Number',
+        phone_label: 'Phone Number',
         send_otp_btn: 'Send OTP Code',
         otp_sent_to: 'Code sent to',
         change_phone: 'Change number',
@@ -1749,9 +1750,32 @@
         .replace(/'/g, '&#039;');
     }
 
-    function fmtIQD(val) {
+    function formatMoney(val) {
+      // Configured currency/symbol/locale from /config/public
+      // (darbi-config.js); Iraqi defaults until it loads.
+      if (window.DarbiConfig) return DarbiConfig.formatMoney(val, state.lang);
       const n = Math.round(Number(val) || 0);
       return `${n.toLocaleString()} ${t('iqd')}`;
+    }
+
+    function applyGlobalConfig(cfg) {
+      if (!window.DarbiConfig || !cfg) return;
+      const c = DarbiConfig.apply(cfg, state.lang);
+      if (I18N.ar) {
+        I18N.ar.iqd = c.currencySymbol;
+        I18N.ar.withdraw_amount_label = `المبلغ المطلوب (${c.currencySymbol})`;
+      }
+      if (I18N.en) {
+        I18N.en.iqd = c.currency;
+        I18N.en.withdraw_amount_label = `Amount (${c.currency})`;
+      }
+      applyLanguage();
+    }
+
+    function normalizePhone(raw) {
+      // E.164 worldwide; local numbers completed with the configured
+      // default country code (darbi-config.js mirrors the server).
+      return window.DarbiConfig ? DarbiConfig.normalizePhone(raw) : null;
     }
 
     function getInitials(name) {
@@ -1814,6 +1838,7 @@
         const b = document.getElementById(id);
         if (b) b.textContent = isEn ? 'عربي' : 'EN';
       });
+      if (window.DarbiConfig) DarbiConfig.applyToDom(state.lang);
       populateCategoryDropdown();
       populateCancelReasons();
       renderQuickReplyChips();
@@ -1889,6 +1914,7 @@
         const { ok, json } = await apiFetch('/config/public', { skipAuthReset: true });
         if (ok && json.data) {
           state.publicConfig = { ...state.publicConfig, ...json.data };
+          applyGlobalConfig(json.data);
           populateCategoryDropdown();
           const demoBox = document.getElementById('sandbox-demo-login-box');
           if (demoBox) demoBox.classList.toggle('hidden', !state.publicConfig.sandbox_otp_enabled);
@@ -1976,9 +2002,9 @@
 
     // ================= AUTH: LOGIN & 3-STEP REAL REGISTRATION =================
     function normalizePhoneKey(raw) {
-      const digits = String(raw || '').replace(/\D/g, '');
-      if (digits.startsWith('964')) return digits.slice(3).replace(/^0+/, '');
-      return digits.replace(/^0+/, '');
+      const normalized = normalizePhone(raw);
+      if (normalized) return normalized.slice(1);
+      return String(raw || '').replace(/\D/g, '').replace(/^0+/, '');
     }
 
     function renderRegOtpState() {
@@ -2004,9 +2030,9 @@
     }
 
     async function requestRegOtp() {
-      const phone = document.getElementById('reg-phone').value.trim();
-      if (phone.length < 10) {
-        showToast(state.lang === 'en' ? 'Enter a valid Iraqi phone number first.' : 'أدخل رقم هاتف عراقي صحيح أولاً.', 'warning');
+      const phone = normalizePhone(document.getElementById('reg-phone').value);
+      if (!phone) {
+        showToast(state.lang === 'en' ? 'Enter a valid phone number first (local or +international).' : 'أدخل رقم هاتف صحيح أولاً (محلي أو دولي بصيغة +).', 'warning');
         return;
       }
       const btn = document.getElementById('btn-reg-request-otp');
@@ -2052,9 +2078,9 @@
     }
 
     async function requestCaptainOtp(isResend = false) {
-      const phone = document.getElementById('login-phone').value.trim();
-      if (phone.length < 10) {
-        showToast(state.lang === 'en' ? 'Enter a valid Iraqi phone number.' : 'أدخل رقم هاتف عراقي صحيح.', 'warning');
+      const phone = normalizePhone(document.getElementById('login-phone').value);
+      if (!phone) {
+        showToast(state.lang === 'en' ? 'Enter a valid phone number (local or +international).' : 'أدخل رقم هاتف صحيح (محلي أو دولي بصيغة +).', 'warning');
         return;
       }
       const btn = document.getElementById('btn-request-otp');
@@ -2089,7 +2115,7 @@
     }
 
     async function verifyCaptainOtp() {
-      const phone = document.getElementById('login-phone').value.trim();
+      const phone = normalizePhone(document.getElementById('login-phone').value) || document.getElementById('login-phone').value.trim();
       const otp = document.getElementById('login-otp').value.trim();
       if (!otp) {
         showToast(state.lang === 'en' ? 'Enter the OTP code.' : 'أدخل رمز التحقق.', 'warning');
@@ -2165,10 +2191,10 @@
     function goToRegStep(step) {
       if (step === 2) {
         const name = document.getElementById('reg-name').value.trim();
-        const phone = document.getElementById('reg-phone').value.trim();
+        const phone = normalizePhone(document.getElementById('reg-phone').value);
         const nid = document.getElementById('reg-national-id').value.trim();
         const lic = document.getElementById('reg-license-number').value.trim();
-        if (!name || phone.length < 10 || !nid || !lic) {
+        if (!name || !phone || !nid || !lic) {
           showToast(state.lang === 'en' ? 'Please fill all personal & license fields.' : 'يرجى إكمال البيانات الشخصية ورقم الهوية والإجازة.', 'warning');
           return;
         }
@@ -2293,7 +2319,7 @@
       try {
         const payload = {
           name: document.getElementById('reg-name').value.trim(),
-          phone: document.getElementById('reg-phone').value.trim(),
+          phone: normalizePhone(document.getElementById('reg-phone').value) || document.getElementById('reg-phone').value.trim(),
           city_id: Number(document.getElementById('reg-city').value) || 1,
           gender: document.getElementById('reg-gender')?.value || null,
           national_id_number: document.getElementById('reg-national-id').value.trim(),
@@ -2679,7 +2705,7 @@
         const ll = tripPickupLatLng(trip);
         if (!ll) return;
         const m = L.marker(ll, { icon: DarbiMap.pinIcon('pickup', 'A', { size: 30 }) }).addTo(layer);
-        m.bindTooltip(`${escapeHtml(tripPickupAddr(trip))} (${fmtIQD(trip.estimated_fare)})`);
+        m.bindTooltip(`${escapeHtml(tripPickupAddr(trip))} (${formatMoney(trip.estimated_fare)})`);
         m.on('click', () => openIncomingOfferModal(trip));
       });
     }
@@ -2765,8 +2791,8 @@
       if (goalTarget > 0) {
         const pct = Math.min(100, Math.round((doneToday / goalTarget) * 100));
         document.getElementById('daily-goal-title').textContent = state.lang === 'en'
-          ? `Complete ${goalTarget} trips today (${fmtIQD(goalBonus)} bonus)`
-          : `أكمل ${goalTarget} رحلات اليوم (حافز ${fmtIQD(goalBonus)})`;
+          ? `Complete ${goalTarget} trips today (${formatMoney(goalBonus)} bonus)`
+          : `أكمل ${goalTarget} رحلات اليوم (حافز ${formatMoney(goalBonus)})`;
         document.getElementById('daily-goal-desc').textContent = state.lang === 'en'
           ? `${doneToday} / ${goalTarget} trips completed today`
           : `أكملت ${doneToday} من أصل ${goalTarget} رحلات اليوم`;
@@ -2975,7 +3001,7 @@
         return `
           <div class="p-3 border border-gray-200/90 rounded-2xl bg-[#F9FAFB] space-y-2">
             <div class="flex items-center justify-between">
-              <span class="font-black text-brandGoldDark">${escapeHtml(fmtIQD(fare))}</span>
+              <span class="font-black text-brandGoldDark">${escapeHtml(formatMoney(fare))}</span>
               <span class="text-[10px] font-bold bg-white border border-gray-200 px-2 py-0.5 rounded-lg">${escapeHtml(t('pay_' + (trip.payment_method || 'cash')))}</span>
             </div>
             <p class="font-bold text-gray-900 truncate flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span><span class="truncate">${escapeHtml(tripPickupAddr(trip))}</span></p>
@@ -2996,7 +3022,7 @@
       if (navigator.vibrate) try { navigator.vibrate([220, 90, 220]); } catch (_) {}
       if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
         try {
-          new Notification(t('incoming_title'), { body: `${tripPickupAddr(trip)} → ${tripDropoffAddr(trip)} (${fmtIQD(trip.estimated_fare)})` });
+          new Notification(t('incoming_title'), { body: `${tripPickupAddr(trip)} → ${tripDropoffAddr(trip)} (${formatMoney(trip.estimated_fare)})` });
         } catch (_) {}
       }
 
@@ -3009,10 +3035,10 @@
       document.getElementById('incoming-net-label').textContent = hasRate
         ? `${state.lang === 'en' ? 'Estimated Net' : 'صافي الكابتن المتوقع'} (${100 - ratePct}%)`
         : t('estimated_fare_label');
-      document.getElementById('incoming-fare-amount').textContent = fmtIQD(net);
+      document.getElementById('incoming-fare-amount').textContent = formatMoney(net);
       document.getElementById('incoming-gross-fare').textContent = hasRate
-        ? `${state.lang === 'en' ? 'Gross' : 'الإجمالي'}: ${fmtIQD(gross)} (${state.lang === 'en' ? 'Fee' : 'عمولة'} ${ratePct}%)`
-        : `${state.lang === 'en' ? 'Gross' : 'الإجمالي'}: ${fmtIQD(gross)}`;
+        ? `${state.lang === 'en' ? 'Gross' : 'الإجمالي'}: ${formatMoney(gross)} (${state.lang === 'en' ? 'Fee' : 'عمولة'} ${ratePct}%)`
+        : `${state.lang === 'en' ? 'Gross' : 'الإجمالي'}: ${formatMoney(gross)}`;
 
       const distKm = trip.distance_km != null ? `${Number(trip.distance_km).toFixed(1)} km` : '—';
       const durMin = trip.duration_mins != null ? `${Number(trip.duration_mins)} min` : '—';
@@ -3193,7 +3219,7 @@
       document.getElementById('active-trip-dropoff-text').textContent = tripDropoffAddr(trip);
 
       const shownFare = trip.final_fare ?? trip.estimated_fare ?? 0;
-      document.getElementById('active-trip-fare-text').textContent = fmtIQD(shownFare);
+      document.getElementById('active-trip-fare-text').textContent = formatMoney(shownFare);
       const commRate = trip.commission_rate || state.publicConfig.captain_commission_rate;
       const pctStr = commRate ? `${commRate > 1 ? commRate : Math.round(commRate * 100)}%` : '—';
       document.getElementById('active-trip-commission-badge').textContent = `${state.lang === 'en' ? 'Fee' : 'العمولة'}: ${pctStr}`;
@@ -3232,7 +3258,7 @@
       const freeMins = Number(state.publicConfig.free_waiting_minutes ?? 5);
       const feePerMin = Number(state.publicConfig.waiting_fee_per_min ?? 250);
       document.getElementById('waiting-fee-info').textContent = feePerMin > 0
-        ? `${state.lang === 'en' ? 'Free' : 'مجاني'}: ${freeMins} min • ${fmtIQD(feePerMin)}/min`
+        ? `${state.lang === 'en' ? 'Free' : 'مجاني'}: ${freeMins} min • ${formatMoney(feePerMin)}/min`
         : `${state.lang === 'en' ? 'Free waiting' : 'انتظار مجاني'}: ${freeMins} min`;
 
       const tick = () => {
@@ -3242,7 +3268,7 @@
         document.getElementById('waiting-timer-display').textContent = `${mm}:${ss}`;
         const billableMins = Math.max(0, Math.floor(elapsedSec / 60) - freeMins);
         document.getElementById('waiting-extra-fee-live').textContent = (billableMins > 0 && feePerMin > 0)
-          ? `+${fmtIQD(billableMins * feePerMin)}`
+          ? `+${formatMoney(billableMins * feePerMin)}`
           : '';
       };
       tick();
@@ -3253,14 +3279,14 @@
       const payMethod = t('pay_' + (trip.payment_method || 'cash'));
       document.getElementById('fare-sheet-payment-pill').textContent = payMethod;
       const rows = [
-        [state.lang === 'en' ? 'Base Fare' : 'الأجرة الأساسية', fmtIQD(trip.base_fare || 0), ''],
-        [state.lang === 'en' ? 'Distance Fare' : 'أجرة المسافة', fmtIQD(trip.distance_fare || 0), ''],
-        [state.lang === 'en' ? 'Time Fare' : 'أجرة الوقت', fmtIQD(trip.time_fare || 0), ''],
-        [state.lang === 'en' ? 'Waiting Fee' : 'رسوم الانتظار', fmtIQD(trip.waiting_fee || 0), ''],
-        [state.lang === 'en' ? 'Discount' : 'الخصم', `- ${fmtIQD(trip.discount_amount || 0)}`, 'text-emerald-700'],
-        [state.lang === 'en' ? 'Total Fare (Gross)' : 'إجمالي أجرة الرحلة', fmtIQD(trip.final_fare ?? trip.estimated_fare ?? 0), 'font-black text-gray-900 border-t border-gray-200 pt-1.5'],
-        [state.lang === 'en' ? `Platform Fee (${trip.commission_rate ?? '—'}%)` : `عمولة المنصة (${trip.commission_rate ?? '—'}%)`, `- ${fmtIQD(trip.commission_amount || 0)}`, 'text-red-600 font-bold'],
-        [state.lang === 'en' ? 'Captain Net Earnings' : 'صافي ربح الكابتن', fmtIQD(trip.captain_net_amount ?? 0), 'font-black text-brandGoldDark text-sm border-t border-gray-200 pt-1.5']
+        [state.lang === 'en' ? 'Base Fare' : 'الأجرة الأساسية', formatMoney(trip.base_fare || 0), ''],
+        [state.lang === 'en' ? 'Distance Fare' : 'أجرة المسافة', formatMoney(trip.distance_fare || 0), ''],
+        [state.lang === 'en' ? 'Time Fare' : 'أجرة الوقت', formatMoney(trip.time_fare || 0), ''],
+        [state.lang === 'en' ? 'Waiting Fee' : 'رسوم الانتظار', formatMoney(trip.waiting_fee || 0), ''],
+        [state.lang === 'en' ? 'Discount' : 'الخصم', `- ${formatMoney(trip.discount_amount || 0)}`, 'text-emerald-700'],
+        [state.lang === 'en' ? 'Total Fare (Gross)' : 'إجمالي أجرة الرحلة', formatMoney(trip.final_fare ?? trip.estimated_fare ?? 0), 'font-black text-gray-900 border-t border-gray-200 pt-1.5'],
+        [state.lang === 'en' ? `Platform Fee (${trip.commission_rate ?? '—'}%)` : `عمولة المنصة (${trip.commission_rate ?? '—'}%)`, `- ${formatMoney(trip.commission_amount || 0)}`, 'text-red-600 font-bold'],
+        [state.lang === 'en' ? 'Captain Net Earnings' : 'صافي ربح الكابتن', formatMoney(trip.captain_net_amount ?? 0), 'font-black text-brandGoldDark text-sm border-t border-gray-200 pt-1.5']
       ];
       document.getElementById('fare-breakdown-rows').innerHTML = rows.map(([k, v, cls]) => `
         <div class="flex items-center justify-between ${cls}"><span>${escapeHtml(k)}</span><span>${escapeHtml(v)}</span></div>`).join('');
@@ -3511,7 +3537,7 @@
         ? weekly.map(row => `
           <div class="flex items-center justify-between p-2.5 bg-gray-50 rounded-xl">
             <span class="font-bold text-gray-800">${escapeHtml(row.day || '')}</span>
-            <span class="font-black text-brandGoldDark">${escapeHtml(fmtIQD(row.net_iqd || 0))} (${Number(row.trips_count || 0)})</span>
+            <span class="font-black text-brandGoldDark">${escapeHtml(formatMoney(row.net_iqd || 0))} (${Number(row.trips_count || 0)})</span>
           </div>`).join('')
         : `<p class="text-gray-400 font-bold text-center py-4">${escapeHtml(t('no_data_yet'))}</p>`;
 
@@ -3523,7 +3549,7 @@
               <p class="font-black text-gray-900 truncate">${escapeHtml(state.lang === 'en' ? (tx.description_en || tx.description_ar || tx.category) : (tx.description_ar || tx.description_en || tx.category))}</p>
               <p class="text-[10px] text-gray-400 font-mono">${escapeHtml(tx.transaction_number || '')} • ${escapeHtml((tx.created_at || '').slice(0, 16))}</p>
             </div>
-            <span class="font-black ${tx.type === 'debit' ? 'text-red-600' : 'text-emerald-600'} whitespace-nowrap">${tx.type === 'debit' ? '-' : '+'} ${escapeHtml(fmtIQD(tx.amount))}</span>
+            <span class="font-black ${tx.type === 'debit' ? 'text-red-600' : 'text-emerald-600'} whitespace-nowrap">${tx.type === 'debit' ? '-' : '+'} ${escapeHtml(formatMoney(tx.amount))}</span>
           </div>`).join('')
         : `<p class="text-gray-400 font-bold text-center py-4">${escapeHtml(t('no_data_yet'))}</p>`;
 
@@ -3535,7 +3561,7 @@
               <p class="font-black text-gray-900">${escapeHtml(p.gateway)} • ${escapeHtml(p.account_number || '')}</p>
               <p class="text-[10px] text-gray-400 font-mono">${escapeHtml((p.created_at || '').slice(0, 16))} • ${escapeHtml(p.status)}</p>
             </div>
-            <span class="font-black text-brandGoldDark">${escapeHtml(fmtIQD(p.amount))}</span>
+            <span class="font-black text-brandGoldDark">${escapeHtml(formatMoney(p.amount))}</span>
           </div>`).join('')
         : `<p class="text-gray-400 font-bold text-center py-4">${escapeHtml(t('no_data_yet'))}</p>`;
     }
@@ -3585,7 +3611,7 @@
             </p>
           </div>
           <div class="text-left flex-shrink-0">
-            <p class="font-black text-brandGoldDark">${escapeHtml(fmtIQD(tr.captain_net_amount ?? tr.final_fare ?? tr.estimated_fare ?? 0))}</p>
+            <p class="font-black text-brandGoldDark">${escapeHtml(formatMoney(tr.captain_net_amount ?? tr.final_fare ?? tr.estimated_fare ?? 0))}</p>
             <p class="text-[10px] text-gray-500">${escapeHtml(t('pay_' + (tr.payment_method || 'cash')))}</p>
           </div>
         </div>`).join('');
@@ -3596,8 +3622,8 @@
       const bal = Number(state.walletData?.balance ?? 0);
       const minP = Number(state.walletData?.min_payout_iqd ?? 10000);
       document.getElementById('withdraw-modal-title').textContent = t('withdraw_' + gateway) || gateway;
-      document.getElementById('withdraw-available-display').textContent = fmtIQD(bal);
-      document.getElementById('withdraw-min-display').textContent = `${state.lang === 'en' ? 'Min payout' : 'الحد الأدنى للسحب'}: ${fmtIQD(minP)}`;
+      document.getElementById('withdraw-available-display').textContent = formatMoney(bal);
+      document.getElementById('withdraw-min-display').textContent = `${state.lang === 'en' ? 'Min payout' : 'الحد الأدنى للسحب'}: ${formatMoney(minP)}`;
       document.getElementById('withdraw-account-label').textContent = gateway === 'zain_cash' ? 'Zain Cash Phone' : gateway === 'qi_card' ? 'Qi Card Number' : 'IBAN / Bank Account';
       document.getElementById('withdraw-amount-input').value = '';
       document.getElementById('withdraw-account-number').value = state.captain?.phone || '';
@@ -3614,7 +3640,7 @@
       const accountNumber = document.getElementById('withdraw-account-number').value.trim();
       const minP = Number(state.walletData?.min_payout_iqd ?? 10000);
       if (!amount || amount < minP || accountNumber.length < 5) {
-        showToast(state.lang === 'en' ? `Minimum payout is ${fmtIQD(minP)} and valid account required.` : `الحد الأدنى للسحب ${fmtIQD(minP)} مع رقم حساب صحيح.`, 'warning');
+        showToast(state.lang === 'en' ? `Minimum payout is ${formatMoney(minP)} and valid account required.` : `الحد الأدنى للسحب ${formatMoney(minP)} مع رقم حساب صحيح.`, 'warning');
         return;
       }
       const { ok, json } = await apiFetch('/captain/payouts', {

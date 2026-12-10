@@ -29,7 +29,7 @@ from ..pricing import (
     wallet_credit,
     wallet_debit,
 )
-from ..security import normalize_iraqi_phone, parse_iso, utc_now, utc_now_iso
+from ..security import normalize_phone, parse_iso, utc_now, utc_now_iso
 from ..serializers import create_notification, format_captain, format_trip
 
 
@@ -769,7 +769,10 @@ def handle_captain_request_payout(conn: sqlite3.Connection, headers: Any, body: 
     account = str(body.get("account_number", "")).strip()
     if gateway not in ALLOWED_PAYOUT_GATEWAYS:
         raise ApiError(422, "وسيلة السحب غير صالحة (zain_cash, qi_card, bank_transfer)")
-    if gateway == "zain_cash" and normalize_iraqi_phone(account) is None:
+    # Zain Cash accounts are Iraqi mobiles specifically, even though
+    # platform phone numbers are accepted worldwide in E.164.
+    zain_account = normalize_phone(account, "+964")
+    if gateway == "zain_cash" and not (zain_account and zain_account.startswith("+9647")):
         raise ApiError(422, "رقم محفظة زين كاش يجب أن يكون رقم هاتف عراقياً صحيحاً")
     if gateway == "qi_card" and not (account.replace(" ", "").isdigit() and 10 <= len(account.replace(" ", "")) <= 19):
         raise ApiError(422, "رقم بطاقة كي كارد غير صحيح")

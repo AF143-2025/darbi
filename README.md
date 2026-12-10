@@ -35,7 +35,8 @@ python3 -m darbi_server --host 127.0.0.1 --port 8085
 python3 -m venv /tmp/darbi-venv && /tmp/darbi-venv/bin/pip install pytest
 /tmp/darbi-venv/bin/pytest tests/test_web_frontend_static.py \
   tests/test_api_contracts.py tests/test_concurrency_and_maps.py \
-  tests/test_launch_hardening.py tests/test_global_map.py -q
+  tests/test_launch_hardening.py tests/test_global_map.py \
+  tests/test_global_config.py -q
 ```
 
 الاختبارات تبدأ خادماً معزولاً وقاعدة مؤقتة تلقائياً إن لم يكن خادم يعمل،
@@ -47,6 +48,18 @@ python3 -m venv /tmp/darbi-venv && /tmp/darbi-venv/bin/pip install pytest
 ```bash
 cd darbi_customer_app && flutter pub get && flutter analyze && flutter test
 ```
+
+بناء APK للإصدار (يحتاج keystore يملكه المشغّل — لا يُحفظ في المستودع):
+أنشئ `darbi_customer_app/android/key.properties` محلياً يشير إلى
+keystore الإصدار وكلمات مروره، ثم:
+
+```bash
+cd darbi_customer_app && flutter build apk --release
+# أو حزمة المتجر: flutter build appbundle --release
+```
+
+بدون `key.properties` لا يُوقَّع البناء بمفتاح إصدار صالح للمتجر؛
+راجع [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md).
 
 ## الخريطة العالمية ومنطقة الخدمة
 
@@ -62,6 +75,29 @@ cd darbi_customer_app && flutter pub get && flutter analyze && flutter test
   لموقع المتصل فقط. `DARBI_MAP_COUNTRY_CODES` (فارغ افتراضياً = عالمي)
   يقيّد البحث بدول محددة إن أراد المشغّل، و`DARBI_MAP_LANGUAGE` لغة النتائج.
 - `GET /api/v1/config/public` يعرض `service_area` الحالي للواجهات.
+
+## الهاتف والعملة واللغة عالمياً
+
+- أرقام الهاتف تُقبل من أي دولة بصيغة E.164 (`+971501234567`،
+  `+14155552671`، `+442071234567`؛ ‏7–15 رقماً بعد `+`) وتُخزَّن بهذه
+  الصيغة. الصيغة المحلية تُكمَل برمز الدولة الافتراضي:
+  `DARBI_DEFAULT_COUNTRY_CODE` (الافتراضي `+964`؛ مثال الإمارات `+971`
+  فيحوّل `0501234567` إلى `+971501234567`). تحت الافتراضي العراقي تبقى
+  الصيغ العراقية كما هي (`07701234567` و`7701234567`).
+- العملة والرمز واللغة من البيئة: `DARBI_CURRENCY` (الافتراضي `IQD`)،
+  `DARBI_CURRENCY_SYMBOL` (الافتراضي `د.ع`)، `DARBI_LOCALE` (الافتراضي
+  `ar_IQ`). عند ضبطها تتقدم على إعدادات الإدارة المطابقة؛ وبدونها تُستخدم
+  إعدادات الإدارة (المزروعة من هذه الافتراضيات). القيم الخاطئة تمنع
+  إقلاع الخادم.
+- `GET /api/v1/config/public` يعرض العقد للواجهات (ويب/Flutter):
+  `default_country_code`، `currency`، `currency_symbol`، `locale`
+  (إضافة إلى `support_phone` و`service_area` كما قبل). واجهات الويب
+  تنسّق المبالغ بـ`Intl.NumberFormat` والرمز/الكود المهيأ، وتتحقق من
+  الهاتف بنفس قواعد الخادم (`web_preview/darbi-config.js`).
+- الصفوف المالية الجديدة (محافظ/معاملات/طلبات/طرود/رحلات) تُكتب
+  بالعملة المهيأة؛ الأرصدة والصفوف القديمة تحتفظ بعملتها ولا تُحوَّل
+  تلقائياً. تغيير العملة لا يعيد تسعير الفئات/الإعدادات — عدّل الأسعار
+  لسوق الإطلاق قبل التفعيل.
 
 ## الإنتاج
 

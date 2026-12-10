@@ -1,4 +1,4 @@
-"""Authentication, Iraqi phone normalization, OTP, and token utilities."""
+"""Authentication, global (E.164) phone normalization, OTP, and token utilities."""
 
 from __future__ import annotations
 
@@ -14,9 +14,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import BASE_DIR
+from .config import BASE_DIR, default_country_code, normalize_country_code
 
+# Legacy Iraqi-mobile pattern, kept for backwards compatibility. New code
+# should use normalize_phone() / E164_PHONE_RE: numbers are accepted
+# worldwide in E.164, with local-format convenience for the configured
+# default country (DARBI_DEFAULT_COUNTRY_CODE, default +964).
 IRAQI_PHONE_RE = re.compile(r"^(\+964|0)?7[3-9][0-9]{8}$")
+E164_PHONE_RE = re.compile(r"^\+[1-9][0-9]{6,14}$")  # + then 7-15 digits total
 _OTP_SECRET_LOCK = threading.Lock()
 _CACHED_OTP_SECRET: bytes | None = None
 _OTP_SECRET_FILE = BASE_DIR / ".otp_secret"
@@ -131,18 +136,78 @@ def parse_iso(ts: str | None) -> datetime | None:
         return None
 
 
-def normalize_iraqi_phone(phone: str) -> str | None:
-    raw = (phone or "").strip()
-    if not IRAQI_PHONE_RE.match(raw):
+def _is_iraqi_mobile_national(national: str) -> bool:
+    """Iraqi mobile national number: 7[3-9] + 8 digits (no trunk 0)."""
+    return re.fullmatch(r"7[3-9][0-9]{8}", national) is not None
+
+
+def normalize_phone(phone: str, default_cc: str | None = None) -> str | None:
+    """Normalize a phone number to E.164 (+<country><national>), or None.
+
+    Accepted, worldwide:
+      * E.164 international: ``+971501234567``, ``+14155552671``,
+        ``+442071234567`` (``+`` then 7-15 digits, first non-zero);
+        ``00`` international prefix and spaces/-/( ) separators allowed.
+      * International digits without ``+`` for the default country,
+        e.g. ``9647701234567`` under the +964 default.
+      * Local format for the configured default country
+        (DARBI_DEFAULT_COUNTRY_CODE, default +964): trunk-0 form
+        ``07701234567`` / ``0501234567`` (AE) and bare national form
+        ``7701234567`` / ``501234567``. Under the Iraqi default the
+        national part must be a valid Iraqi mobile (7[3-9]xxxxxxxx),
+        exactly as before; other defaults accept a 7+ digit national
+        number whose E.164 total stays within 15 digits.
+    Anything else (letters, too short/long, ``+0...``, bare short codes
+    such as ``12345``) is rejected.
+    """
+    raw = re.sub(r"[\s\-().]", "", str(phone or "").strip())
+    if not raw:
         return None
-    digits = re.sub(r"[^0-9]", "", raw)
-    if digits.startswith("964"):
-        return "+" + digits
-    if digits.startswith("07"):
-        return "+964" + digits[1:]
-    if digits.startswith("7"):
-        return "+964" + digits
-    return None
+    cc = normalize_country_code(default_cc) if default_cc else default_country_code()
+    cc_digits = cc[1:]
+
+    if raw.startswith("00"):
+        raw = "+" + raw[2:]
+    if raw.startswith("+"):
+        return raw if E164_PHONE_RE.match(raw) else None
+    if not raw.isdigit():
+        return None
+    digits = raw
+
+    def _with_cc(national: str) -> str | None:
+        candidate = cc + national
+        return candidate if E164_PHONE_RE.match(candidate) else None
+
+    if digits.startswith("0"):
+        # Trunk-0 local format: strip exactly one leading 0.
+        national = digits[1:]
+        if cc == "+964":
+            return _with_cc(national) if _is_iraqi_mobile_national(national) else None
+        return _with_cc(national) if len(national) >= 6 else None
+    if digits.startswith(cc_digits) and len(digits) > len(cc_digits):
+        # International number for the default country written without +.
+        national = digits[len(cc_digits):]
+        if cc == "+964":
+            if _is_iraqi_mobile_national(national):
+                return "+" + digits
+        elif len(national) >= 7 and E164_PHONE_RE.match("+" + digits):
+            return "+" + digits
+        # Fall through: it may still be a bare national number that
+        # merely starts with the calling-code digits.
+    if cc == "+964":
+        return _with_cc(digits) if _is_iraqi_mobile_national(digits) else None
+    # Bare national number for a non-Iraqi default country. Require 7+
+    # digits so short codes / fragments are never promoted to a number.
+    return _with_cc(digits) if len(digits) >= 7 else None
+
+
+def normalize_iraqi_phone(phone: str) -> str | None:
+    """Backwards-compatible alias: now global E.164 normalization.
+
+    Iraqi local/intl forms normalize exactly as before under the default
+    +964 configuration; other countries' E.164 numbers are also accepted.
+    """
+    return normalize_phone(phone)
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
