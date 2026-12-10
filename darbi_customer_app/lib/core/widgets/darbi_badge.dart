@@ -140,6 +140,7 @@ class DarbiBadge extends StatelessWidget {
             style: TextStyle(
               color: textColor,
               fontSize: 12,
+              height: 1.35,
               fontWeight: FontWeight.bold,
             ),
           ),

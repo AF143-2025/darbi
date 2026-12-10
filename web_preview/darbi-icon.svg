@@ -1,6 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#171717"/>
-  <path d="M256 72c-86 0-156 68-156 152 0 112 156 216 156 216s156-104 156-216c0-84-70-152-156-152z" fill="#E9B832"/>
-  <circle cx="256" cy="224" r="66" fill="#171717"/>
-  <path d="M256 178l16 34 37 5-27 26 7 37-33-18-33 18 7-37-27-26 37-5z" fill="#F3D06D"/>
+  <defs>
+    <linearGradient id="darbi-gold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#B88E18"/>
+      <stop offset=".55" stop-color="#E9B832"/>
+      <stop offset="1" stop-color="#F3D06D"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#darbi-gold)"/>
+  <g transform="translate(256 256) rotate(45) scale(15) translate(-12 -12)">
+    <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="#171717"/>
+  </g>
 </svg>

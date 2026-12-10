@@ -33,7 +33,7 @@
               brandDarker: '#101010',
               brandGold: '#E9B832',
               brandGoldLight: '#F5CE66',
-              brandGoldDark: '#92400E',
+              brandGoldDark: '#D97706',
               brandGreen: '#10B981',
               brandRed: '#EF4444',
               brandBlue: '#2563EB'
@@ -50,7 +50,7 @@
 
   <style>
     * {
-      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      font-family: 'Cairo', 'Segoe UI', Tahoma, system-ui, -apple-system, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
     html[lang="en"], html[lang="en"] * {
@@ -96,23 +96,6 @@
     .leaflet-container {
       z-index: 10 !important;
       font-family: 'Cairo', system-ui, sans-serif !important;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.78; transform: scale(1.04); }
-    }
-    .pulse-glow {
-      animation: pulseGlow 2s infinite ease-in-out;
-    }
-    .darbi-map-pin {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 9999px;
-      color: #ffffff;
-      font-weight: 800;
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
-      border: 2px solid #ffffff;
     }
   </style>
 </head>
@@ -2656,7 +2639,7 @@
               const m = maps.overview;
               if (m.instance) {
                 if (m.searchMarker) m.instance.removeLayer(m.searchMarker);
-                m.searchMarker = L.marker(ll, { icon: DarbiMap.pinIcon('place', '◎') })
+                m.searchMarker = L.marker(ll, { icon: DarbiMap.pinIcon('place', '📍', { size: 28 }) })
                   .addTo(m.instance).bindPopup(escapeHtml(label)).openPopup();
                 m.instance.flyTo(ll, 13, { duration: 0.9 });
               }
@@ -2707,7 +2690,7 @@
           const busy = c.is_busy || state.trips.some(tr => Number(tr.captain_id) === Number(c.id) && ['accepted', 'arriving', 'arrived', 'waiting', 'in_progress'].includes(tr.status));
           const bg = !c.is_online ? '#64748B' : busy ? '#D97706' : '#10B981';
 
-          const icon = DarbiMap.captainIcon(c.heading, { size: 34 });
+          const icon = DarbiMap.captainIcon(c.heading, { size: 28, bg, label: '🚕' });
 
           const popup = `
             <div style="min-width:170px;font-size:12px;">
@@ -2732,7 +2715,7 @@
           if (!DarbiMap.isValidLatLng(pLat, pLng)) return;
 
           const isPending = tr.status === 'pending';
-          const icon = DarbiMap.pinIcon(isPending ? 'pending' : 'pickup', isPending ? '!' : 'A', { size: 30, pulse: isPending });
+          const icon = DarbiMap.pinIcon(isPending ? 'pending' : 'place', isPending ? '!' : '📍', { size: 26, pulse: isPending });
 
           const popupHtml = `
             <div style="min-width:185px;font-size:12px;">
@@ -2746,8 +2729,8 @@
 
           if (DarbiMap.isValidLatLng(dLat, dLng)) {
             DarbiMap.drawRoute(m.markersLayer, [[pLat, pLng], [dLat, dLng]],
-              { dashed: isPending, color: isPending ? '#ef4444' : '#e9b832' });
-            L.marker([dLat, dLng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 30 }) }).addTo(m.markersLayer);
+              { dashed: isPending, casing: false, weight: 3, opacity: 0.75, color: isPending ? '#EF4444' : '#2563EB' });
+            L.marker([dLat, dLng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 26 }) }).addTo(m.markersLayer);
           }
         });
 

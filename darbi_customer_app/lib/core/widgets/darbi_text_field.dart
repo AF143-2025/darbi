@@ -49,6 +49,7 @@ class DarbiTextField extends StatelessWidget {
             labelText!,
             style: const TextStyle(
               fontSize: 14,
+              height: 1.45,
               fontWeight: FontWeight.w600,
               color: AppColors.greyLight,
             ),
@@ -69,10 +70,18 @@ class DarbiTextField extends StatelessWidget {
           maxLength: maxLength,
           autofocus: autofocus,
           cursorColor: AppColors.primaryGold,
-          style: const TextStyle(color: AppColors.pureWhite, fontSize: 15),
+          style: const TextStyle(
+              color: AppColors.pureWhite,
+              fontSize: 15,
+              height: 1.45,
+            ),
           decoration: InputDecoration(
             hintText: hintText,
-            hintStyle: const TextStyle(color: AppColors.greyMedium, fontSize: 14),
+            hintStyle: const TextStyle(
+              color: AppColors.greyMedium,
+              fontSize: 14,
+              height: 1.45,
+            ),
             filled: true,
             fillColor: AppColors.charcoalCard,
             prefixIcon: prefixIcon,

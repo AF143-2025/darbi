@@ -2,7 +2,126 @@ import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../constants/app_colors.dart';
 
+/// DARBI's original visual identity (pre-polish commit ddb41c1), restored:
+/// charcoal/gold palette, dark theme as the app's primary look with the
+/// original light theme kept alongside, original component shapes
+/// (14px-radius buttons/inputs, flat centred app bar, fixed bottom nav).
+///
+/// The only deliberate improvements over the original are typography and
+/// arrangement: an explicit IBM Plex Sans Arabic type scale with
+/// Arabic-readable line heights (the original `copyWith` styles dropped
+/// font sizes entirely), and consistent bottom-nav label sizing so labels
+/// no longer jump when the selected tab changes. Colours, shapes and
+/// component styling are the original ones; the component themes added by
+/// the later polish pass (snack bar, dialog, bottom sheet, chip, divider,
+/// progress indicator, text selection, list tile) were removed so those
+/// components render as they originally did.
 class AppTheme {
+  /// Original colours/weights, with explicit sizes and line heights.
+  /// Built on the Google Fonts text theme so every style keeps the
+  /// IBM Plex Sans Arabic family.
+  static TextTheme _textTheme({
+    required Brightness brightness,
+    required Color heading,
+    required Color body,
+    required Color muted,
+  }) {
+    final base = GoogleFonts.ibmPlexSansArabicTextTheme(
+      brightness == Brightness.dark
+          ? ThemeData.dark().textTheme
+          : ThemeData.light().textTheme,
+    );
+    return base.copyWith(
+      displayLarge: base.displayLarge?.copyWith(
+        color: heading,
+        fontSize: 32,
+        height: 1.35,
+        fontWeight: FontWeight.bold,
+      ),
+      displayMedium: base.displayMedium?.copyWith(
+        color: heading,
+        fontSize: 28,
+        height: 1.35,
+        fontWeight: FontWeight.bold,
+      ),
+      displaySmall: base.displaySmall?.copyWith(
+        color: heading,
+        fontSize: 24,
+        height: 1.35,
+        fontWeight: FontWeight.bold,
+      ),
+      headlineLarge: base.headlineLarge?.copyWith(
+        color: heading,
+        fontSize: 24,
+        height: 1.4,
+        fontWeight: FontWeight.bold,
+      ),
+      headlineMedium: base.headlineMedium?.copyWith(
+        color: heading,
+        fontSize: 20,
+        height: 1.4,
+        fontWeight: FontWeight.w700,
+      ),
+      headlineSmall: base.headlineSmall?.copyWith(
+        color: heading,
+        fontSize: 18,
+        height: 1.4,
+        fontWeight: FontWeight.w700,
+      ),
+      titleLarge: base.titleLarge?.copyWith(
+        color: heading,
+        fontSize: 18,
+        height: 1.4,
+        fontWeight: FontWeight.w600,
+      ),
+      titleMedium: base.titleMedium?.copyWith(
+        color: heading,
+        fontSize: 16,
+        height: 1.45,
+        fontWeight: FontWeight.w500,
+      ),
+      titleSmall: base.titleSmall?.copyWith(
+        color: heading,
+        fontSize: 14,
+        height: 1.45,
+        fontWeight: FontWeight.w600,
+      ),
+      bodyLarge: base.bodyLarge?.copyWith(
+        color: body,
+        fontSize: 16,
+        height: 1.55,
+      ),
+      bodyMedium: base.bodyMedium?.copyWith(
+        color: muted,
+        fontSize: 14,
+        height: 1.55,
+      ),
+      bodySmall: base.bodySmall?.copyWith(
+        color: muted,
+        fontSize: 12.5,
+        height: 1.5,
+      ),
+      labelLarge: base.labelLarge?.copyWith(
+        color: heading,
+        fontSize: 14,
+        height: 1.4,
+        fontWeight: FontWeight.w600,
+      ),
+      labelMedium: base.labelMedium?.copyWith(
+        color: muted,
+        fontSize: 12,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+      ),
+      labelSmall: base.labelSmall?.copyWith(
+        color: muted,
+        fontSize: 11.5,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+
   static ThemeData get darkTheme {
     return ThemeData(
       brightness: Brightness.dark,
@@ -19,37 +138,12 @@ class AppTheme {
         onSurface: AppColors.pureWhite,
       ),
       fontFamily: GoogleFonts.ibmPlexSansArabic().fontFamily,
-      textTheme:
-          GoogleFonts.ibmPlexSansArabicTextTheme(
-            ThemeData.dark().textTheme,
-          ).copyWith(
-            displayLarge: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.bold,
-            ),
-            displayMedium: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.bold,
-            ),
-            headlineLarge: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.bold,
-            ),
-            headlineMedium: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.w700,
-            ),
-            titleLarge: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.w600,
-            ),
-            titleMedium: const TextStyle(
-              color: AppColors.pureWhite,
-              fontWeight: FontWeight.w500,
-            ),
-            bodyLarge: const TextStyle(color: AppColors.pureWhite),
-            bodyMedium: const TextStyle(color: AppColors.greyLight),
-          ),
+      textTheme: _textTheme(
+        brightness: Brightness.dark,
+        heading: AppColors.pureWhite,
+        body: AppColors.pureWhite,
+        muted: AppColors.greyLight,
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.charcoalBlack,
         elevation: 0,
@@ -58,6 +152,7 @@ class AppTheme {
         titleTextStyle: TextStyle(
           color: AppColors.pureWhite,
           fontSize: 18,
+          height: 1.35,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -70,7 +165,11 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          textStyle: const TextStyle(
+            fontSize: 16,
+            height: 1.35,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -80,6 +179,11 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 16,
+            height: 1.35,
+            fontWeight: FontWeight.bold,
           ),
         ),
       ),
@@ -106,8 +210,16 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.error),
         ),
-        hintStyle: const TextStyle(color: AppColors.greyMedium, fontSize: 14),
-        labelStyle: const TextStyle(color: AppColors.greyLight, fontSize: 14),
+        hintStyle: const TextStyle(
+          color: AppColors.greyMedium,
+          fontSize: 14,
+          height: 1.45,
+        ),
+        labelStyle: const TextStyle(
+          color: AppColors.greyLight,
+          fontSize: 14,
+          height: 1.45,
+        ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.charcoalDark,
@@ -115,69 +227,12 @@ class AppTheme {
         unselectedItemColor: AppColors.greyMedium,
         type: BottomNavigationBarType.fixed,
         elevation: 8,
-      ),
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.charcoalCard,
-        contentTextStyle: const TextStyle(
-          color: AppColors.pureWhite,
-          fontSize: 14,
+        selectedLabelStyle: TextStyle(
+          fontSize: 12.5,
+          height: 1.35,
+          fontWeight: FontWeight.w600,
         ),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.charcoalBorder),
-        ),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.charcoalCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        titleTextStyle: const TextStyle(
-          color: AppColors.pureWhite,
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-        ),
-        contentTextStyle: const TextStyle(
-          color: AppColors.greyLight,
-          fontSize: 14,
-        ),
-      ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.charcoalDark,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        showDragHandle: true,
-        dragHandleColor: AppColors.charcoalBorder,
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: AppColors.charcoalCard,
-        selectedColor: AppColors.primaryGold,
-        disabledColor: AppColors.charcoalBorder,
-        labelStyle: const TextStyle(color: AppColors.greyLight, fontSize: 12),
-        secondaryLabelStyle: const TextStyle(
-          color: AppColors.charcoalBlack,
-          fontSize: 12,
-        ),
-        side: const BorderSide(color: AppColors.charcoalBorder),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.charcoalBorder,
-        thickness: 1,
-        space: 1,
-      ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.primaryGold,
-        linearTrackColor: AppColors.charcoalBorder,
-      ),
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: AppColors.primaryGold,
-        selectionColor: AppColors.primaryGold.withValues(alpha: 0.35),
-        selectionHandleColor: AppColors.primaryGold,
-      ),
-      listTileTheme: const ListTileThemeData(
-        iconColor: AppColors.primaryGold,
-        textColor: AppColors.pureWhite,
+        unselectedLabelStyle: TextStyle(fontSize: 12.5, height: 1.35),
       ),
     );
   }
@@ -196,8 +251,11 @@ class AppTheme {
         onSurface: AppColors.charcoalBlack,
       ),
       fontFamily: GoogleFonts.ibmPlexSansArabic().fontFamily,
-      textTheme: GoogleFonts.ibmPlexSansArabicTextTheme(
-        ThemeData.light().textTheme,
+      textTheme: _textTheme(
+        brightness: Brightness.light,
+        heading: AppColors.charcoalBlack,
+        body: AppColors.charcoalBlack,
+        muted: AppColors.greyDark,
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.pureWhite,
@@ -207,6 +265,7 @@ class AppTheme {
         titleTextStyle: TextStyle(
           color: AppColors.charcoalBlack,
           fontSize: 18,
+          height: 1.35,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -219,7 +278,11 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          textStyle: const TextStyle(
+            fontSize: 16,
+            height: 1.35,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -241,7 +304,11 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.primaryGold, width: 2),
         ),
-        hintStyle: const TextStyle(color: AppColors.greyMedium, fontSize: 14),
+        hintStyle: const TextStyle(
+          color: AppColors.greyMedium,
+          fontSize: 14,
+          height: 1.45,
+        ),
       ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.pureWhite,
@@ -249,34 +316,12 @@ class AppTheme {
         unselectedItemColor: AppColors.greyDark,
         type: BottomNavigationBarType.fixed,
         elevation: 8,
-      ),
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.charcoalBlack,
-        contentTextStyle: const TextStyle(
-          color: AppColors.pureWhite,
-          fontSize: 14,
+        selectedLabelStyle: TextStyle(
+          fontSize: 12.5,
+          height: 1.35,
+          fontWeight: FontWeight.w600,
         ),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.pureWhite,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.pureWhite,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        showDragHandle: true,
-      ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppColors.primaryGoldDark,
-      ),
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: AppColors.primaryGoldDark,
-        selectionColor: AppColors.primaryGold.withValues(alpha: 0.35),
-        selectionHandleColor: AppColors.primaryGoldDark,
+        unselectedLabelStyle: TextStyle(fontSize: 12.5, height: 1.35),
       ),
     );
   }

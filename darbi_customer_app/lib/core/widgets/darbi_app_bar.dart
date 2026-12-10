@@ -26,6 +26,7 @@ class DarbiAppBar extends StatelessWidget implements PreferredSizeWidget {
         style: const TextStyle(
           color: AppColors.pureWhite,
           fontSize: 18,
+          height: 1.35,
           fontWeight: FontWeight.bold,
         ),
       ),

@@ -100,6 +100,7 @@ class DarbiButton extends StatelessWidget {
             style: TextStyle(
               color: color,
               fontSize: 16,
+              height: 1.35,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -112,6 +113,7 @@ class DarbiButton extends StatelessWidget {
       style: TextStyle(
         color: color,
         fontSize: 16,
+        height: 1.35,
         fontWeight: FontWeight.bold,
       ),
     );
