@@ -14,6 +14,12 @@
   افتراضياً (`DARBI_SERVICE_AREA=global`) قابلة للتقييد بـbbox من المشغّل،
   وبحث/ترميز عكسي/مسارات دون انحياز بلد (انظر `.env.example`).
 
+- [x] هاتف/عملة/لغة عالمية: قبول E.164 من أي دولة مع صيغة محلية برمز
+  الدولة الافتراضي (`DARBI_DEFAULT_COUNTRY_CODE=+964`)، وعملة/رمز/لغة
+  مهيأة (`DARBI_CURRENCY=IQD`، `DARBI_CURRENCY_SYMBOL=د.ع`،
+  `DARBI_LOCALE=ar_IQ`) معروضة في `/config/public` ومستخدمة في
+  الخادم وواجهات الويب الثلاث.
+
 ## يمنع الإطلاق التجاري حتى يُستكمل
 
 - [ ] مزود SMS/WhatsApp حقيقي مربوط بـ`DARBI_OTP_WEBHOOK_URL` مع sender ID وموافقات المشغلين.
@@ -28,3 +34,16 @@
 - [ ] توسع: SQLite وSSE الذاكري وrate-limit الذاكري مناسبة لنسخة واحدة وإطلاق تجريبي محدود؛ الإطلاق الواسع يحتاج PostgreSQL/Redis وعدة نسخ.
 - [ ] تشغيل وقانوني: تراخيص النقل، تأمين، عقود كباتن، سياسة إلغاء واسترداد معلنة، دعم عملاء، تدقيق KYC فعلي، وحماية بيانات شخصية ووثائق الهوية.
 - [ ] تجربة ميدانية مغلقة في مدينة واحدة بعدد محدود من الكباتن والزبائن قبل التوسع.
+- [ ] قبل إطلاق سوق غير عراقي: اضبط `DARBI_DEFAULT_COUNTRY_CODE` و
+  `DARBI_CURRENCY` و`DARBI_CURRENCY_SYMBOL` و`DARBI_LOCALE`، وأعد
+  تسعير فئات المركبات وإعدادات الأسعار/الحد الأدنى للسحب بعملة السوق
+  (تغيير العملة لا يحوّل الأرصدة القديمة ولا الأسعار تلقائياً)،
+  وتحقق من مزود SMS يدعم رموز الدول المستهدفة.
+- [ ] توقيع Android: keystore إصدار يملكه المشغّل خارج المستودع +
+  `darbi_customer_app/android/key.properties` محلي، ثم
+  `flutter build apk --release` (أو `appbundle` للمتجر). حسابات
+  Google Play / App Store وسياسات الخصوصية وحذف الحساب ما تزال خارجية.
+- [ ] تعديلات يدوية معلّقة على `.github/workflows/ci.yml` (صلاحية
+  Workflows غير متاحة لـGitHub App): أضف `tests/test_launch_hardening.py`
+  و`tests/test_global_map.py` و`tests/test_global_config.py` إلى سطر
+  pytest، وثبّت `flutter-version: 3.50.2` في خطوة إعداد Flutter.

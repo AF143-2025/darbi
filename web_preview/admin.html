@@ -19,6 +19,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <link rel="stylesheet" href="darbi-theme.css">
   <script src="darbi-map.js"></script>
+  <script src="darbi-config.js"></script>
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -1098,6 +1099,27 @@
               </div>
 
               <div class="p-4 bg-[#F9FAFB] rounded-2xl border border-gray-200 space-y-1.5">
+                <label for="setting-currency" class="font-bold text-[#171717] block">العملة (ISO 4217):</label>
+                <input type="text" id="setting-currency" value="IQD" maxlength="3" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 font-mono font-bold text-left uppercase">
+              </div>
+
+              <div class="p-4 bg-[#F9FAFB] rounded-2xl border border-gray-200 space-y-1.5">
+                <label for="setting-currency-symbol" class="font-bold text-[#171717] block">رمز العملة:</label>
+                <input type="text" id="setting-currency-symbol" value="د.ع" maxlength="12" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 font-mono font-bold">
+              </div>
+
+              <div class="p-4 bg-[#F9FAFB] rounded-2xl border border-gray-200 space-y-1.5">
+                <label for="setting-default-country-code" class="font-bold text-[#171717] block">رمز الدولة الافتراضي للهاتف:</label>
+                <input type="text" id="setting-default-country-code" value="+964" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 font-mono font-bold text-left" dir="ltr">
+              </div>
+
+              <div class="p-4 bg-[#F9FAFB] rounded-2xl border border-gray-200 space-y-1.5">
+                <label for="setting-locale" class="font-bold text-[#171717] block">اللغة/المنطقة الافتراضية (Locale):</label>
+                <input type="text" id="setting-locale" value="ar_IQ" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 font-mono font-bold text-left" dir="ltr">
+                <p class="text-[10px] text-gray-500 font-bold">متغيرات البيئة DARBI_CURRENCY / DARBI_DEFAULT_COUNTRY_CODE / DARBI_LOCALE تتقدم على هذه الإعدادات عند ضبطها.</p>
+              </div>
+
+              <div class="p-4 bg-[#F9FAFB] rounded-2xl border border-gray-200 space-y-1.5">
                 <label for="setting-delivery-base" class="font-bold text-[#171717] block">أجرة توصيل الطرود الأساسية (د.ع):</label>
                 <input type="number" min="0" step="250" id="setting-delivery-base" value="2500" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 font-mono font-bold">
               </div>
@@ -1953,16 +1975,28 @@
         return (I18N[state.locale] && I18N[state.locale][key]) || I18N.ar[key] || key;
       }
 
-      function formatIQD(val) {
+      function formatMoney(val) {
+        // Configured currency/symbol/locale from /config/public
+        // (darbi-config.js); Iraqi defaults until it loads.
+        if (window.DarbiConfig) return DarbiConfig.formatMoney(val, state.locale);
         const num = Number(val) || 0;
         return Math.round(num).toLocaleString('en-US') + (state.locale === 'ar' ? ' د.ع' : ' IQD');
+      }
+
+      function currencyCode() {
+        return window.DarbiConfig ? DarbiConfig.current().currency : 'IQD';
+      }
+
+      function applyGlobalConfig(cfg) {
+        if (!window.DarbiConfig || !cfg) return;
+        DarbiConfig.apply(cfg, state.locale);
       }
 
       function formatDateTime(iso) {
         if (!iso) return '—';
         const d = new Date(iso);
         if (isNaN(d.getTime())) return String(iso);
-        return d.toLocaleString(state.locale === 'ar' ? 'ar-IQ' : 'en-GB', {
+        return d.toLocaleString(window.DarbiConfig ? DarbiConfig.intlLocale(state.locale) : (state.locale === 'ar' ? 'ar-IQ' : 'en-GB'), {
           month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
         });
       }
@@ -2009,6 +2043,7 @@
           const k = el.getAttribute('data-i18n');
           if (k) el.textContent = t(k);
         });
+        if (window.DarbiConfig) DarbiConfig.applyToDom(state.locale);
 
         // Re-render active dynamic views for bilingual labels
         if (state.token) {
@@ -2193,6 +2228,7 @@
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const json = await res.json();
           const cfg = (json && json.data) || {};
+          applyGlobalConfig(cfg);
           const sandboxOn = cfg.sandbox_otp_enabled === true || cfg.sandbox_otp_enabled === 1 || cfg.sandbox_otp_enabled === '1' || cfg.sandbox_otp_enabled === 'true';
           if (sandboxOn) {
             wrap.classList.remove('hidden');
@@ -2471,7 +2507,7 @@
 
         const tripNo = data.trip_number || data.id || '';
         const status = data.status ? ` • ${data.status}` : '';
-        const fare = data.final_fare || data.estimated_fare ? ` • ${formatIQD(data.final_fare || data.estimated_fare)}` : '';
+        const fare = data.final_fare || data.estimated_fare ? ` • ${formatMoney(data.final_fare || data.estimated_fare)}` : '';
 
         const card = document.createElement('div');
         card.className = 'p-3 bg-gray-50 rounded-2xl border border-gray-200 space-y-1';
@@ -2703,7 +2739,7 @@
               <b>#${escapeHtml(tr.trip_number || tr.id)}</b> (${escapeHtml(tr.status)})<br>
               <span>${escapeHtml(tr.customer_name)}</span><br>
               <span>${escapeHtml(tr.pickup_address)} ➔ ${escapeHtml(tr.dropoff_address)}</span><br>
-              <b>${escapeHtml(formatIQD(tr.estimated_fare))}</b>
+              <b>${escapeHtml(formatMoney(tr.estimated_fare))}</b>
             </div>
           `;
           L.marker([pLat, pLng], { icon }).bindPopup(popupHtml).addTo(m.markersLayer);
@@ -2946,6 +2982,7 @@
           const res = await apiFetch('/admin/settings');
           const d = res.data || {};
           state.settings = (d.settings && typeof d.settings === 'object') ? d.settings : d;
+          applyGlobalConfig(state.settings);
           renderSettingsForm();
         } catch (err) {
           if (!silent) showToast(err.message, 'error');
@@ -3067,9 +3104,9 @@
         const pendingKyc = o.pending_kyc_count ?? o.pending_kyc ?? 0;
         const pendingPayouts = o.pending_payouts_count ?? o.pending_payouts ?? 0;
 
-        document.getElementById('kpi-gross-revenue').textContent = formatIQD(gross);
-        document.getElementById('kpi-today-revenue').textContent = formatIQD(todayRev) + (state.locale === 'ar' ? ' اليوم' : ' today');
-        document.getElementById('kpi-net-commission').textContent = formatIQD(comm);
+        document.getElementById('kpi-gross-revenue').textContent = formatMoney(gross);
+        document.getElementById('kpi-today-revenue').textContent = formatMoney(todayRev) + (state.locale === 'ar' ? ' اليوم' : ' today');
+        document.getElementById('kpi-net-commission').textContent = formatMoney(comm);
         document.getElementById('kpi-commission-rate-label').textContent = `${commRate}% ${state.locale === 'ar' ? 'معدل العمولة' : 'rate'}`;
         document.getElementById('kpi-active-trips').textContent = String(activeTrips);
         document.getElementById('kpi-pending-trips').textContent = `${pendingTrips} ${state.locale === 'ar' ? 'بانتظار كابتن' : 'pending'}`;
@@ -3108,7 +3145,7 @@
             <div class="flex flex-col items-center gap-1.5 text-center">
               <span class="text-[10px] font-black text-brandGoldDark">${escapeHtml(Math.round(rev / 1000) + 'K')}</span>
               <div class="w-full h-24 bg-[#F9FAFB] border border-gray-200/80 rounded-xl flex items-end p-1 overflow-hidden">
-                <div class="w-full bg-gradient-to-t from-[#171717] via-brandGoldDark to-brandGold rounded-lg transition-all shadow-xs" style="height:${pct}%" title="${escapeHtml(formatIQD(rev) + ' / ' + formatIQD(comm))}"></div>
+                <div class="w-full bg-gradient-to-t from-[#171717] via-brandGoldDark to-brandGold rounded-lg transition-all shadow-xs" style="height:${pct}%" title="${escapeHtml(formatMoney(rev) + ' / ' + formatMoney(comm))}"></div>
               </div>
               <span class="text-[10px] font-mono text-gray-500 font-bold">${escapeHtml(String(d.date || '').slice(5))}</span>
             </div>
@@ -3162,7 +3199,7 @@
             <td class="p-3 font-mono font-black text-gray-900">#${escapeHtml(tr.trip_number)}</td>
             <td class="p-3 font-bold">${escapeHtml(tr.customer_name)} <span class="text-[10px] text-gray-500 block font-mono">${escapeHtml(tr.customer_phone)}</span></td>
             <td class="p-3 text-gray-700">${escapeHtml(tr.pickup_address)} ➔ ${escapeHtml(tr.dropoff_address)}</td>
-            <td class="p-3"><span class="bg-amber-50 text-brandGoldDark font-black px-2 py-0.5 rounded">${escapeHtml(tr.category_name)} • ${escapeHtml(formatIQD(tr.estimated_fare))}</span></td>
+            <td class="p-3"><span class="bg-amber-50 text-brandGoldDark font-black px-2 py-0.5 rounded">${escapeHtml(tr.category_name)} • ${escapeHtml(formatMoney(tr.estimated_fare))}</span></td>
             <td class="p-3 text-gray-500 font-mono">${escapeHtml(formatDateTime(tr.created_at))}</td>
             <td class="p-3 text-end">
               <div class="flex items-center justify-end gap-1.5">
@@ -3209,12 +3246,12 @@
             </td>
             <td class="p-3">${getStatusBadgeHtml(tr.status)}</td>
             <td class="p-3 font-mono font-bold">
-              <span class="text-gray-700">${escapeHtml(formatIQD(tr.estimated_fare))}</span>
-              ${tr.final_fare !== null ? `<span class="block text-emerald-700 font-black">نهائي: ${escapeHtml(formatIQD(tr.final_fare))}</span>` : ''}
+              <span class="text-gray-700">${escapeHtml(formatMoney(tr.estimated_fare))}</span>
+              ${tr.final_fare !== null ? `<span class="block text-emerald-700 font-black">نهائي: ${escapeHtml(formatMoney(tr.final_fare))}</span>` : ''}
             </td>
             <td class="p-3 font-mono text-[11px]">
-              <span class="text-brandGoldDark font-black">${escapeHtml(formatIQD(tr.commission_amount))} (${tr.commission_rate}%)</span>
-              <span class="block text-emerald-700 font-bold">كابتن: ${escapeHtml(formatIQD(tr.captain_net_amount))}</span>
+              <span class="text-brandGoldDark font-black">${escapeHtml(formatMoney(tr.commission_amount))} (${tr.commission_rate}%)</span>
+              <span class="block text-emerald-700 font-bold">كابتن: ${escapeHtml(formatMoney(tr.captain_net_amount))}</span>
             </td>
             <td class="p-3 font-bold">
               <span>${escapeHtml(tr.payment_method)}</span>
@@ -3316,7 +3353,7 @@
               </td>
               <td class="p-3"><span class="bg-amber-50 text-brandGoldDark border border-brandGold/40 font-bold px-2 py-0.5 rounded">${escapeHtml(c.category_name)}</span></td>
               <td class="p-3 font-bold">${c.total_trips_completed} رحلة • <span class="text-amber-900">★ ${Number(c.rating).toFixed(2)}</span></td>
-              <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatIQD(c.wallet_balance))}</td>
+              <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatMoney(c.wallet_balance))}</td>
               <td class="p-3 space-x-1 space-x-reverse">${kycBadge} ${onlineBadge}</td>
               <td class="p-3 text-center">
                 <div class="flex items-center justify-center gap-1.5">
@@ -3391,7 +3428,7 @@
                 <span class="text-[10px] bg-brandGold/25 text-brandGoldDark font-black px-2 py-0.5 rounded">${escapeHtml(p.gateway)}</span>
                 <span class="text-[10px] font-black px-2 py-0.5 rounded-full ${p.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : p.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}">${escapeHtml(p.status)}</span>
               </div>
-              <p class="text-xs text-gray-600">الحساب/الهاتف: <span class="font-mono font-bold">${escapeHtml(p.account_number)}</span> • المبلغ المطلوب: <span class="font-black text-brandGoldDark font-mono">${escapeHtml(formatIQD(p.amount))}</span></p>
+              <p class="text-xs text-gray-600">الحساب/الهاتف: <span class="font-mono font-bold">${escapeHtml(p.account_number)}</span> • المبلغ المطلوب: <span class="font-black text-brandGoldDark font-mono">${escapeHtml(formatMoney(p.amount))}</span></p>
               <p class="text-[10px] text-gray-400 font-mono">${escapeHtml(formatDateTime(p.created_at))} ${p.admin_notes ? '• ' + escapeHtml(p.admin_notes) : ''}</p>
             </div>
             <div>
@@ -3419,7 +3456,7 @@
           <tr class="hover:bg-gray-50/80">
             <td class="p-3 font-black text-gray-900">${escapeHtml(u.name)}</td>
             <td class="p-3 font-mono text-gray-600">${escapeHtml(u.phone)}</td>
-            <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatIQD(u.wallet_balance))}</td>
+            <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatMoney(u.wallet_balance))}</td>
             <td class="p-3 font-bold">${Number(u.total_trips ?? 0)}</td>
             <td class="p-3 font-black text-amber-900">★ ${Number(u.rating ?? 5).toFixed(2)}</td>
             <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-black ${u.status === 'suspended' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}">${escapeHtml(u.status || 'active')}</span></td>
@@ -3440,7 +3477,7 @@
           return;
         }
         container.innerHTML = state.coupons.map(cp => {
-          const valStr = cp.discount_type === 'percentage' ? `${cp.discount_value}%` : formatIQD(cp.discount_value);
+          const valStr = cp.discount_type === 'percentage' ? `${cp.discount_value}%` : formatMoney(cp.discount_value);
           return `
             <div class="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
               <div class="flex items-center justify-between gap-2">
@@ -3449,7 +3486,7 @@
               </div>
               <div>
                 <h4 class="text-sm font-black text-gray-900">خصم ${escapeHtml(valStr)}</h4>
-                <p class="text-[11px] text-gray-500">الخدمة: ${escapeHtml(cp.service_type || 'all')} • الحد الأدنى: ${escapeHtml(formatIQD(cp.min_spend || 0))}</p>
+                <p class="text-[11px] text-gray-500">الخدمة: ${escapeHtml(cp.service_type || 'all')} • الحد الأدنى: ${escapeHtml(formatMoney(cp.min_spend || 0))}</p>
                 <p class="text-[11px] text-gray-500">الاستخدام: <b class="font-mono">${Number(cp.uses_count || 0)} / ${escapeHtml(cp.max_uses || '∞')}</b></p>
               </div>
               <div class="pt-2 border-t border-gray-200 flex items-center justify-between gap-1.5 text-[11px]">
@@ -3476,12 +3513,12 @@
               <p class="font-black text-gray-900">${escapeHtml(state.locale === 'ar' ? cat.name_ar : (cat.name_en || cat.name_ar))}</p>
               <span class="font-mono text-[10px] text-gray-500">${escapeHtml(cat.code)} • ${Number(cat.capacity || 4)} ركاب</span>
             </td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.base_fare))}</td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.per_km_rate))}</td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.per_minute_rate))}</td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.minimum_fare))}</td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.waiting_fee_per_min ?? 250))} (${Number(cat.free_waiting_minutes ?? 3)}د)</td>
-            <td class="p-3 font-mono font-bold">${escapeHtml(formatIQD(cat.cancellation_fee))}</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.base_fare))}</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.per_km_rate))}</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.per_minute_rate))}</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.minimum_fare))}</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.waiting_fee_per_min ?? 250))} (${Number(cat.free_waiting_minutes ?? 3)}د)</td>
+            <td class="p-3 font-mono font-bold">${escapeHtml(formatMoney(cat.cancellation_fee))}</td>
             <td class="p-3 font-mono font-black text-brandGoldDark">${cat.commission_rate !== null && cat.commission_rate !== undefined ? cat.commission_rate + '%' : 'افتراضي'}</td>
             <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-black ${cat.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-200 text-gray-600'}">${cat.is_active ? 'مفعلة' : 'معطلة'}</span></td>
             <td class="p-3 text-center">
@@ -3516,7 +3553,7 @@
         const billableWait = Math.max(0, wait - freeWait);
         const raw = (Number(cat.base_fare) + km * Number(cat.per_km_rate) + min * Number(cat.per_minute_rate)) * surge + billableWait * waitFeeRate;
         const rounded = Math.max(Number(cat.minimum_fare), Math.ceil(raw / 250) * 250);
-        out.textContent = formatIQD(rounded);
+        out.textContent = formatMoney(rounded);
       };
 
       function renderSettingsForm() {
@@ -3529,6 +3566,10 @@
         document.getElementById('setting-default-wait-fee').value = Number(s.waiting_fee_per_min ?? 250);
         document.getElementById('setting-search-timeout').value = Number(s.trip_search_timeout_seconds ?? s.search_timeout_seconds ?? 90);
         document.getElementById('setting-support-phone').value = s.support_phone || '+9647800000000';
+        document.getElementById('setting-currency').value = s.currency || 'IQD';
+        document.getElementById('setting-currency-symbol').value = s.currency_symbol || 'د.ع';
+        document.getElementById('setting-default-country-code').value = s.default_country_code || '+964';
+        document.getElementById('setting-locale').value = s.locale || 'ar_IQ';
         document.getElementById('setting-delivery-base').value = Number(s.delivery_base_fare ?? 2500);
         document.getElementById('setting-delivery-km').value = Number(s.delivery_per_km_rate ?? 500);
         document.getElementById('setting-delivery-fragile').value = Number(s.delivery_fragile_fee ?? 1000);
@@ -3541,11 +3582,11 @@
         const finTrips = Array.isArray(f.trips) ? f.trips.map(normalizeTrip) : [];
         const discountsTotal = finTrips.reduce((acc, tr) => acc + Number(tr.discount_amount || 0), 0);
 
-        document.getElementById('fin-gross-revenue').textContent = formatIQD(sum.gross_revenue_iqd ?? sum.gross_revenue ?? 0);
-        document.getElementById('fin-platform-commission').textContent = formatIQD(sum.total_commission_iqd ?? sum.platform_commission ?? 0);
-        document.getElementById('fin-captain-net').textContent = formatIQD(sum.total_captain_net_iqd ?? sum.captain_net ?? 0);
-        document.getElementById('fin-discounts-total').textContent = formatIQD(sum.discounts_total ?? discountsTotal);
-        document.getElementById('fin-payouts-paid').textContent = formatIQD(sum.approved_payouts_iqd ?? sum.payouts_paid ?? 0);
+        document.getElementById('fin-gross-revenue').textContent = formatMoney(sum.gross_revenue_iqd ?? sum.gross_revenue ?? 0);
+        document.getElementById('fin-platform-commission').textContent = formatMoney(sum.total_commission_iqd ?? sum.platform_commission ?? 0);
+        document.getElementById('fin-captain-net').textContent = formatMoney(sum.total_captain_net_iqd ?? sum.captain_net ?? 0);
+        document.getElementById('fin-discounts-total').textContent = formatMoney(sum.discounts_total ?? discountsTotal);
+        document.getElementById('fin-payouts-paid').textContent = formatMoney(sum.approved_payouts_iqd ?? sum.payouts_paid ?? 0);
         document.getElementById('fin-completed-trips').textContent = String(sum.completed_trips ?? 0);
 
         const payMap = {};
@@ -3567,13 +3608,13 @@
         const byPay = Array.isArray(f.by_payment_method) ? f.by_payment_method : Object.values(payMap);
         payEl.innerHTML = byPay.length === 0
           ? '<p class="text-gray-400 font-bold">لا توجد بيانات</p>'
-          : byPay.map(r => `<div class="flex justify-between p-2 bg-white rounded-xl border border-gray-200"><span class="font-bold">${escapeHtml(r.payment_method)} (${r.trips_count})</span><span class="font-mono font-black text-brandGoldDark">${escapeHtml(formatIQD(r.total_amount))}</span></div>`).join('');
+          : byPay.map(r => `<div class="flex justify-between p-2 bg-white rounded-xl border border-gray-200"><span class="font-bold">${escapeHtml(r.payment_method)} (${r.trips_count})</span><span class="font-mono font-black text-brandGoldDark">${escapeHtml(formatMoney(r.total_amount))}</span></div>`).join('');
 
         const catEl = document.getElementById('fin-category-breakdown');
         const byCat = Array.isArray(f.by_category) ? f.by_category : Object.values(catMap);
         catEl.innerHTML = byCat.length === 0
           ? '<p class="text-gray-400 font-bold">لا توجد بيانات</p>'
-          : byCat.map(r => `<div class="flex justify-between p-2 bg-white rounded-xl border border-gray-200"><span class="font-bold">${escapeHtml(r.category_name)} (${r.trips_count})</span><span class="font-mono font-black text-emerald-700">${escapeHtml(formatIQD(r.total_amount))}</span></div>`).join('');
+          : byCat.map(r => `<div class="flex justify-between p-2 bg-white rounded-xl border border-gray-200"><span class="font-bold">${escapeHtml(r.category_name)} (${r.trips_count})</span><span class="font-mono font-black text-emerald-700">${escapeHtml(formatMoney(r.total_amount))}</span></div>`).join('');
 
         const dailyBody = document.getElementById('fin-daily-table-body');
         const daily = Array.isArray(f.daily_breakdown) ? f.daily_breakdown : (Array.isArray(f.daily) ? f.daily : []);
@@ -3583,9 +3624,9 @@
             <tr class="hover:bg-gray-50">
               <td class="p-3 font-mono font-bold">${escapeHtml(d.date)}</td>
               <td class="p-3 font-bold">${Number(d.trips_count || 0)}</td>
-              <td class="p-3 font-mono font-black">${escapeHtml(formatIQD(d.gross_iqd ?? d.gross_revenue ?? 0))}</td>
-              <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatIQD(d.commission_iqd ?? d.platform_commission ?? d.commission ?? 0))}</td>
-              <td class="p-3 font-mono font-bold text-emerald-700">${escapeHtml(formatIQD(d.captain_net_iqd ?? d.captain_net ?? 0))}</td>
+              <td class="p-3 font-mono font-black">${escapeHtml(formatMoney(d.gross_iqd ?? d.gross_revenue ?? 0))}</td>
+              <td class="p-3 font-mono font-black text-brandGoldDark">${escapeHtml(formatMoney(d.commission_iqd ?? d.platform_commission ?? d.commission ?? 0))}</td>
+              <td class="p-3 font-mono font-bold text-emerald-700">${escapeHtml(formatMoney(d.captain_net_iqd ?? d.captain_net ?? 0))}</td>
             </tr>
           `).join('');
       }
@@ -3696,7 +3737,7 @@
         document.getElementById('assign-trip-id').textContent = '#' + tr.trip_number;
         document.getElementById('assign-trip-rider').textContent = `${tr.customer_name} (${tr.customer_phone})`;
         document.getElementById('assign-trip-route').textContent = `${tr.pickup_address} ➔ ${tr.dropoff_address}`;
-        document.getElementById('assign-trip-fare').textContent = `${tr.category_name} • ${formatIQD(tr.estimated_fare)}`;
+        document.getElementById('assign-trip-fare').textContent = `${tr.category_name} • ${formatMoney(tr.estimated_fare)}`;
         document.getElementById('assign-captain-search').value = '';
         await loadCaptains(true);
         renderManualAssignCaptains();
@@ -3786,10 +3827,10 @@
               <p class="text-gray-500">الكابتن: <b class="text-gray-900">${escapeHtml(tr.captain_name || 'غير مسند')}</b> ${tr.captain_phone ? '(' + escapeHtml(tr.captain_phone) + ')' : ''}</p>
             </div>
             <div class="p-3 bg-amber-50/50 rounded-2xl border border-amber-200 space-y-1">
-              <p class="text-gray-600">التقديرية: <b class="font-mono">${escapeHtml(formatIQD(tr.estimated_fare))}</b> (ذروة ${tr.surge_multiplier}x)</p>
-              <p class="text-gray-600">النهائية: <b class="font-mono text-emerald-700">${tr.final_fare !== null ? escapeHtml(formatIQD(tr.final_fare)) : '—'}</b></p>
-              <p class="text-gray-600">الانتظار (${tr.waiting_minutes}د): <b class="font-mono">${escapeHtml(formatIQD(tr.waiting_fee))}</b> • الخصم: <b class="font-mono">${escapeHtml(formatIQD(tr.discount_amount))}</b></p>
-              <p class="text-gray-600">العمولة (${tr.commission_rate}%): <b class="font-mono text-brandGoldDark">${escapeHtml(formatIQD(tr.commission_amount))}</b> | صافي الكابتن: <b class="font-mono text-emerald-700">${escapeHtml(formatIQD(tr.captain_net_amount))}</b></p>
+              <p class="text-gray-600">التقديرية: <b class="font-mono">${escapeHtml(formatMoney(tr.estimated_fare))}</b> (ذروة ${tr.surge_multiplier}x)</p>
+              <p class="text-gray-600">النهائية: <b class="font-mono text-emerald-700">${tr.final_fare !== null ? escapeHtml(formatMoney(tr.final_fare)) : '—'}</b></p>
+              <p class="text-gray-600">الانتظار (${tr.waiting_minutes}د): <b class="font-mono">${escapeHtml(formatMoney(tr.waiting_fee))}</b> • الخصم: <b class="font-mono">${escapeHtml(formatMoney(tr.discount_amount))}</b></p>
+              <p class="text-gray-600">العمولة (${tr.commission_rate}%): <b class="font-mono text-brandGoldDark">${escapeHtml(formatMoney(tr.commission_amount))}</b> | صافي الكابتن: <b class="font-mono text-emerald-700">${escapeHtml(formatMoney(tr.captain_net_amount))}</b></p>
             </div>
           </div>
           <div class="p-3 bg-gray-50 rounded-2xl border border-gray-200 space-y-1">
@@ -3840,7 +3881,7 @@
           <div class="grid grid-cols-3 gap-2 text-center">
             <div class="p-2.5 bg-gray-50 rounded-xl border"><p class="text-[10px] text-gray-400">التقييم</p><p class="font-black text-amber-900">★ ${Number(c.rating).toFixed(2)}</p></div>
             <div class="p-2.5 bg-gray-50 rounded-xl border"><p class="text-[10px] text-gray-400">الرحلات</p><p class="font-black">${c.total_trips_completed}</p></div>
-            <div class="p-2.5 bg-gray-50 rounded-xl border"><p class="text-[10px] text-gray-400">الرصيد</p><p class="font-black text-brandGoldDark font-mono">${escapeHtml(formatIQD(c.wallet_balance))}</p></div>
+            <div class="p-2.5 bg-gray-50 rounded-xl border"><p class="text-[10px] text-gray-400">الرصيد</p><p class="font-black text-brandGoldDark font-mono">${escapeHtml(formatMoney(c.wallet_balance))}</p></div>
           </div>
           <div class="p-3 bg-gray-50 rounded-xl border space-y-1">
             <p>المركبة: <b>${escapeHtml(c.vehicle_label)} (${escapeHtml(c.plate_label)})</b></p>
@@ -3946,7 +3987,7 @@
         document.getElementById('payout-summary').innerHTML = `
           <p class="font-black text-gray-900">${escapeHtml(p.captain_name || ('Captain #' + p.captain_id))}</p>
           <p class="text-gray-600">البوابة: <b>${escapeHtml(p.gateway)}</b> • الحساب: <b class="font-mono">${escapeHtml(p.account_number)}</b></p>
-          <p class="text-brandGoldDark font-black font-mono">المبلغ: ${escapeHtml(formatIQD(p.amount))}</p>
+          <p class="text-brandGoldDark font-black font-mono">المبلغ: ${escapeHtml(formatMoney(p.amount))}</p>
         `;
         document.getElementById('payout-decision-select').value = 'approved';
         document.getElementById('payout-ref-note').value = '';
@@ -3977,7 +4018,7 @@
         if (!u) return;
         document.getElementById('wallet-customer-id').value = u.id;
         document.getElementById('wallet-target-name').textContent = `${u.name} (${u.phone})`;
-        document.getElementById('wallet-current-balance').textContent = formatIQD(u.wallet_balance);
+        document.getElementById('wallet-current-balance').textContent = formatMoney(u.wallet_balance);
         document.getElementById('wallet-adjust-type').value = 'credit';
         document.getElementById('wallet-comp-amount').value = '5000';
         document.getElementById('wallet-comp-reason').value = '';
@@ -4131,6 +4172,10 @@
           waiting_fee_per_min: Number(document.getElementById('setting-default-wait-fee').value),
           trip_search_timeout_seconds: Number(document.getElementById('setting-search-timeout').value),
           support_phone: document.getElementById('setting-support-phone').value.trim(),
+          currency: document.getElementById('setting-currency').value.trim().toUpperCase(),
+          currency_symbol: document.getElementById('setting-currency-symbol').value.trim(),
+          default_country_code: document.getElementById('setting-default-country-code').value.trim(),
+          locale: document.getElementById('setting-locale').value.trim(),
           delivery_base_fare: Number(document.getElementById('setting-delivery-base').value),
           delivery_per_km_rate: Number(document.getElementById('setting-delivery-km').value),
           delivery_fragile_fee: Number(document.getElementById('setting-delivery-fragile').value),
@@ -4233,7 +4278,7 @@
         const pending = state.trips.filter(tr => tr.status === 'pending');
         downloadCSV(
           'darbi_pending_dispatch.csv',
-          ['Trip #', 'Customer', 'Phone', 'Pickup', 'Dropoff', 'Category', 'Estimated Fare (IQD)', 'Created At'],
+          ['Trip #', 'Customer', 'Phone', 'Pickup', 'Dropoff', 'Category', `Estimated Fare (${currencyCode()})`, 'Created At'],
           pending.map(tr => [tr.trip_number, tr.customer_name, tr.customer_phone, tr.pickup_address, tr.dropoff_address, tr.category_name, tr.estimated_fare, tr.created_at])
         );
       };
@@ -4241,7 +4286,7 @@
       window.exportTripsCSV = function () {
         downloadCSV(
           'darbi_trips_report.csv',
-          ['Trip #', 'Status', 'Customer', 'Captain', 'Category', 'Pickup', 'Dropoff', 'Distance (km)', 'Est Fare', 'Final Fare', 'Commission Rate %', 'Commission IQD', 'Captain Net IQD', 'Payment', 'Created At'],
+          ['Trip #', 'Status', 'Customer', 'Captain', 'Category', 'Pickup', 'Dropoff', 'Distance (km)', 'Est Fare', 'Final Fare', 'Commission Rate %', `Commission ${currencyCode()}`, `Captain Net ${currencyCode()}`, 'Payment', 'Created At'],
           state.trips.map(tr => [tr.trip_number, tr.status, tr.customer_name, tr.captain_name, tr.category_name, tr.pickup_address, tr.dropoff_address, tr.distance_km, tr.estimated_fare, tr.final_fare ?? '', tr.commission_rate, tr.commission_amount, tr.captain_net_amount, tr.payment_method, tr.created_at])
         );
       };
@@ -4257,7 +4302,7 @@
       window.exportCaptainsCSV = function () {
         downloadCSV(
           'darbi_captains_fleet.csv',
-          ['ID', 'Name', 'Phone', 'Vehicle', 'Plate', 'Category', 'KYC', 'Status', 'Online', 'Trips', 'Rating', 'Wallet Balance IQD'],
+          ['ID', 'Name', 'Phone', 'Vehicle', 'Plate', 'Category', 'KYC', 'Status', 'Online', 'Trips', 'Rating', `Wallet Balance ${currencyCode()}`],
           state.captains.map(c => [c.id, c.name, c.phone, c.vehicle_label, c.plate_label, c.category_name, c.verification_status, c.status, c.is_online ? 'Online' : 'Offline', c.total_trips_completed, c.rating, c.wallet_balance])
         );
       };
@@ -4265,7 +4310,7 @@
       window.exportCustomersCSV = function () {
         downloadCSV(
           'darbi_customers.csv',
-          ['ID', 'Name', 'Phone', 'Wallet Balance IQD', 'Total Trips', 'Rating', 'Status'],
+          ['ID', 'Name', 'Phone', `Wallet Balance ${currencyCode()}`, 'Total Trips', 'Rating', 'Status'],
           state.customers.map(u => [u.id, u.name, u.phone, u.wallet_balance, u.total_trips ?? 0, u.rating ?? 5, u.status || 'active'])
         );
       };
@@ -4273,7 +4318,7 @@
       window.exportPayoutsCSV = function () {
         downloadCSV(
           'darbi_captain_payouts.csv',
-          ['ID', 'Captain', 'Gateway', 'Account', 'Amount IQD', 'Status', 'Admin Notes', 'Created At'],
+          ['ID', 'Captain', 'Gateway', 'Account', `Amount ${currencyCode()}`, 'Status', 'Admin Notes', 'Created At'],
           state.payouts.map(p => [p.id, p.captain_name || p.captain_id, p.gateway, p.account_number, p.amount, p.status, p.admin_notes || '', p.created_at])
         );
       };
@@ -4290,7 +4335,7 @@
         const daily = Array.isArray(state.finance.daily_breakdown) ? state.finance.daily_breakdown : (Array.isArray(state.finance.daily) ? state.finance.daily : []);
         downloadCSV(
           'darbi_finance_report.csv',
-          ['Date', 'Completed Trips', 'Gross Revenue (IQD)', 'Platform Commission (IQD)', 'Captain Net (IQD)'],
+          ['Date', 'Completed Trips', `Gross Revenue (${currencyCode()})`, `Platform Commission (${currencyCode()})`, `Captain Net (${currencyCode()})`],
           daily.map(d => [d.date, d.trips_count || 0, d.gross_iqd ?? d.gross_revenue ?? 0, d.commission_iqd ?? d.platform_commission ?? d.commission ?? 0, d.captain_net_iqd ?? d.captain_net ?? 0])
         );
       };

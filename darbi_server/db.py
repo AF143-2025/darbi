@@ -8,7 +8,22 @@ import sqlite3
 from contextlib import contextmanager
 from typing import Iterator
 
-from .config import DEFAULT_DB_PATH, is_production, seed_demo_data
+from .config import (
+    DEFAULT_DB_PATH,
+    app_locale,
+    currency_code,
+    currency_env_override,
+    currency_symbol,
+    country_code_env_override,
+    currency_symbol_env_override,
+    default_country_code,
+    normalize_country_code,
+    is_production,
+    locale_env_override,
+    normalize_currency_code,
+    normalize_locale,
+    seed_demo_data,
+)
 from .security import hash_password, utc_now_iso
 
 SCHEMA_SQL = """
@@ -662,15 +677,18 @@ def seed_database(conn: sqlite3.Connection) -> None:
     settings = [
         ("app_name", "DARBI | دَرْبي", "general", "Platform display name"),
         ("support_phone", "+9647800000000", "general", "Customer and captain support phone"),
-        ("currency", "IQD", "pricing", "Default platform currency"),
+        ("currency", currency_code(), "pricing", "Default platform currency (ISO 4217)"),
+        ("currency_symbol", currency_symbol(), "pricing", "Display symbol for the platform currency"),
+        ("default_country_code", default_country_code(), "general", "Default E.164 country calling code for local phone numbers"),
+        ("locale", app_locale(), "general", "Default app locale, e.g. ar_IQ"),
         ("captain_commission_rate", "15", "commissions", "Default platform commission percentage"),
         ("sandbox_otp_enabled", "0" if is_production() else "1", "auth", "Expose demo_otp in OTP request response during sandbox/testing"),
         ("free_waiting_minutes", "5", "pricing", "Default free waiting minutes before fee starts"),
-        ("waiting_fee_per_min", "250", "pricing", "Default waiting fee per minute in IQD"),
-        ("delivery_base_fare", "3000", "pricing", "Base parcel delivery fare in IQD"),
-        ("delivery_per_km_rate", "500", "pricing", "Parcel delivery rate per km in IQD"),
-        ("delivery_fragile_fee", "1000", "pricing", "Extra fragile parcel fee in IQD"),
-        ("min_payout_iqd", "10000", "commissions", "Minimum captain payout request in IQD"),
+        ("waiting_fee_per_min", "250", "pricing", "Default waiting fee per minute in the configured currency"),
+        ("delivery_base_fare", "3000", "pricing", "Base parcel delivery fare in the configured currency"),
+        ("delivery_per_km_rate", "500", "pricing", "Parcel delivery rate per km in the configured currency"),
+        ("delivery_fragile_fee", "1000", "pricing", "Extra fragile parcel fee in the configured currency"),
+        ("min_payout_iqd", "10000", "commissions", "Minimum captain payout request in the configured currency (legacy key name)"),
         ("trip_search_timeout_seconds", "90", "dispatch", "Timeout before pending trip marks no_driver_found"),
     ]
     for key, val, grp, desc in settings:
@@ -718,8 +736,8 @@ def seed_database(conn: sqlite3.Connection) -> None:
         )
         admin_id = cur.lastrowid
         conn.execute(
-            "INSERT OR IGNORE INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, 'IQD', 0, 1, ?, ?)",
-            (admin_id, now, now),
+            "INSERT OR IGNORE INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, ?, 0, 1, ?, ?)",
+            (admin_id, resolved_currency(conn), now, now),
         )
 
     # 5b. Demo Approved Captain (+9647801234567) when sandbox_otp_enabled == '1' (0 fake trips/earnings, offline by default)
@@ -735,8 +753,8 @@ def seed_database(conn: sqlite3.Connection) -> None:
             )
             demo_uid = int(cur_u.lastrowid)
             conn.execute(
-                "INSERT OR IGNORE INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, 'IQD', 0, 1, ?, ?)",
-                (demo_uid, now, now),
+                "INSERT OR IGNORE INTO wallets (user_id, balance, currency, points, is_active, created_at, updated_at) VALUES (?, 0.0, ?, 0, 1, ?, ?)",
+                (demo_uid, resolved_currency(conn), now, now),
             )
             comfort_cat = conn.execute("SELECT id FROM vehicle_categories WHERE code = 'comfort' LIMIT 1").fetchone()
             comfort_id = int(comfort_cat["id"]) if comfort_cat else 1
@@ -821,6 +839,51 @@ def seed_database(conn: sqlite3.Connection) -> None:
 def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
     row = conn.execute("SELECT value FROM system_settings WHERE key = ?", (key,)).fetchone()
     return str(row["value"]) if row else default
+
+
+def resolved_currency(conn: sqlite3.Connection) -> str:
+    """Platform currency: DARBI_CURRENCY env > admin setting > IQD default."""
+    override = currency_env_override()
+    if override:
+        return override
+    try:
+        return normalize_currency_code(get_setting(conn, "currency", currency_code()))
+    except ValueError:
+        return currency_code()
+
+
+def resolved_currency_symbol(conn: sqlite3.Connection) -> str:
+    """Display symbol: DARBI_CURRENCY_SYMBOL env > admin setting > د.ع."""
+    override = currency_symbol_env_override()
+    if override:
+        return override
+    return get_setting(conn, "currency_symbol", currency_symbol()).strip() or currency_symbol()
+
+
+def resolved_locale(conn: sqlite3.Connection) -> str:
+    """App locale: DARBI_LOCALE env > admin setting > ar_IQ."""
+    override = locale_env_override()
+    if override:
+        return override
+    try:
+        return normalize_locale(get_setting(conn, "locale", app_locale()))
+    except ValueError:
+        return app_locale()
+
+
+def resolved_default_country_code(conn: sqlite3.Connection | None = None) -> str:
+    """Default calling code: DARBI_DEFAULT_COUNTRY_CODE env > admin
+    setting > +964. Handlers pass this to normalize_phone() so the value
+    exposed to clients is exactly the one normalization uses."""
+    override = country_code_env_override()
+    if override:
+        return override
+    if conn is not None:
+        try:
+            return normalize_country_code(get_setting(conn, "default_country_code", default_country_code()))
+        except ValueError:
+            return default_country_code()
+    return default_country_code()
 
 
 def log_audit(conn: sqlite3.Connection, actor_id: int | None, action: str, target_type: str | None = None,

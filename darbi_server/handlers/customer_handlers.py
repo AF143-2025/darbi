@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any
 
 from ..config import ACTIVE_TRIP_STATUSES, ALLOWED_GATEWAYS, ALLOWED_PAYMENT_METHODS, CANCELLABLE_TRIP_STATUSES, is_production
-from ..db import get_setting, log_audit, write_tx
+from ..db import get_setting, log_audit, resolved_currency, resolved_currency_symbol, resolved_default_country_code, write_tx
 from ..dispatch import find_nearby_captains
 from ..events import BROKER
 from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, require_in_service_area, validate_lat_lng
@@ -27,7 +27,7 @@ from ..pricing import (
     wallet_debit,
 )
 from ..providers import online_payment_configured
-from ..security import normalize_iraqi_phone, parse_iso, utc_now, utc_now_iso
+from ..security import normalize_phone, parse_iso, utc_now, utc_now_iso
 from ..serializers import create_notification, format_trip, format_user_summary
 
 
@@ -547,7 +547,7 @@ def handle_customer_cancel_trip(conn: sqlite3.Connection, headers: Any, trip_id:
     return ok({
         "trip": trip_payload,
         "cancellation_fee": fee,
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
     }, "تم إلغاء الرحلة بنجاح")
 
 
@@ -708,7 +708,7 @@ def handle_wallet_topup(conn: sqlite3.Connection, headers: Any, body: dict[str, 
         "transaction_number": txn["transaction_number"],
     }
     idempotency_complete(conn, uid, "wallet_topup", idem, result)
-    return ok(result, f"تم شحن المحفظة بنجاح بمبلغ {int(amount):,} د.ع")
+    return ok(result, f"تم شحن المحفظة بنجاح بمبلغ {int(amount):,} {resolved_currency_symbol(conn)}")
 
 
 def handle_apply_coupon(conn: sqlite3.Connection, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -726,7 +726,7 @@ def handle_apply_coupon(conn: sqlite3.Connection, headers: Any, body: dict[str, 
         "discount_value": float(cp["discount_value"]),
         "discount_amount": discount,
         "final_amount": max(0.0, amount - discount),
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
     }, "تم تطبيق كود الخصم بنجاح")
 
 
@@ -795,7 +795,7 @@ def handle_list_shops(conn: sqlite3.Connection, headers: Any, query: dict[str, l
             "estimated_delivery_mins": int(r["estimated_delivery_mins"]),
             "delivery_fee": float(r["delivery_fee"]),
             "min_order_amount": float(r["min_order_amount"]),
-            "currency": "IQD",
+            "currency": resolved_currency(conn),
             "address": r["address_text"],
             "is_open": bool(r["is_open"]),
             "is_featured": bool(r["is_featured"]),
@@ -845,7 +845,7 @@ def handle_shop_details(conn: sqlite3.Connection, headers: Any, shop_id: int) ->
         "estimated_delivery_mins": int(shop["estimated_delivery_mins"]),
         "delivery_fee": float(shop["delivery_fee"]),
         "min_order_amount": float(shop["min_order_amount"]),
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
         "categories": cat_list,
     })
 
@@ -867,8 +867,10 @@ def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, A
     require_in_service_area(d_lat, d_lng)
     if len(items) > 50 or len(d_addr) > 255:
         raise ApiError(422, "بيانات الطلب كبيرة جداً")
-    if normalize_iraqi_phone(phone) is None:
+    normalized_phone = normalize_phone(phone, resolved_default_country_code(conn))
+    if normalized_phone is None:
         raise ApiError(422, "رقم هاتف التوصيل غير صحيح")
+    phone = normalized_phone
     idem = _idem_key(body, headers)
     try:
         replay = idempotency_claim(conn, uid, "place_order", idem)
@@ -909,7 +911,7 @@ def _place_order_tx(conn, uid, shop_id, d_lat, d_lng, d_addr, phone, payment_met
             prepared_items.append((pid, prod["name_ar"], unit_price, qty, line_total, item.get("notes")))
 
         if subtotal < float(shop["min_order_amount"]):
-            raise ApiError(400, f"الحد الأدنى للطلب هو {int(shop['min_order_amount']):,} د.ع")
+            raise ApiError(400, f"الحد الأدنى للطلب هو {int(shop['min_order_amount']):,} {resolved_currency_symbol(conn)}")
 
         delivery_fee = float(shop["delivery_fee"])
         total = round(subtotal + delivery_fee, 2)
@@ -936,11 +938,11 @@ def _place_order_tx(conn, uid, shop_id, d_lat, d_lng, d_addr, phone, payment_met
                 delivery_address, delivery_lat, delivery_lng, customer_phone, notes,
                 subtotal, delivery_fee, discount_amount, total_amount, currency,
                 payment_method, payment_status, estimated_delivery_mins, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, 0.0, ?, 'IQD', ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_num, uid, shop_id, shop["type"], d_addr, d_lat, d_lng, phone, body.get("notes"),
-                subtotal, delivery_fee, total, payment_method, pay_status, int(shop["estimated_delivery_mins"]), now, now,
+                subtotal, delivery_fee, total, resolved_currency(conn), payment_method, pay_status, int(shop["estimated_delivery_mins"]), now, now,
             ),
         )
         oid = int(cur.lastrowid)
@@ -955,7 +957,7 @@ def _place_order_tx(conn, uid, shop_id, d_lat, d_lng, d_addr, phone, payment_met
         "order_number": order_num,
         "status": "pending",
         "total_amount": total,
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
         "estimated_delivery_mins": int(shop["estimated_delivery_mins"]),
     }
     idempotency_complete(conn, uid, "place_order", idem, result)
@@ -1025,7 +1027,7 @@ def handle_delivery_estimate(conn: sqlite3.Connection, headers: Any, body: dict[
     return ok({
         "distance_km": dist,
         "estimated_fare": fare,
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
         "package_type": pkg_type,
         "is_fragile": is_fragile,
     })
@@ -1053,8 +1055,10 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
     d_addr = str(body.get("dropoff_address", "")).strip()
     if not all([sender_name, sender_phone, p_addr, rec_name, rec_phone, d_addr]):
         raise ApiError(422, "يرجى إكمال بيانات المرسل والمستلم والعناوين")
-    if normalize_iraqi_phone(sender_phone) is None or normalize_iraqi_phone(rec_phone) is None:
-        raise ApiError(422, "أرقام هواتف المرسل والمستلم يجب أن تكون عراقية صحيحة")
+    sender_phone = normalize_phone(sender_phone, resolved_default_country_code(conn)) or ""
+    rec_phone = normalize_phone(rec_phone, resolved_default_country_code(conn)) or ""
+    if not sender_phone or not rec_phone:
+        raise ApiError(422, "أرقام هواتف المرسل والمستلم يجب أن تكون صحيحة بصيغة دولية أو محلية")
 
     is_fragile = bool(body.get("is_fragile", False))
     weight_kg = parse_positive_float(body.get("weight_kg", 1.0), "الوزن", 0.1, 500.0)
@@ -1079,13 +1083,13 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
                 recipient_name, recipient_phone, dropoff_address, dropoff_lat, dropoff_lng,
                 package_type, weight_kg, is_fragile, package_description, distance_km, delivery_fee,
                 currency, payment_method, payment_status, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'IQD', ?, ?, 'pending', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
             """,
             (
                 track_num, uid, sender_name, sender_phone, p_addr, p_lat, p_lng,
                 rec_name, rec_phone, d_addr, d_lat, d_lng,
                 pkg_type, weight_kg, 1 if is_fragile else 0, body.get("package_description"), dist, fare,
-                pay_method, pay_status, now, now,
+                resolved_currency(conn), pay_method, pay_status, now, now,
             ),
         )
         pkg_id = int(cur.lastrowid)
@@ -1094,7 +1098,7 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
         "package_id": pkg_id,
         "tracking_number": track_num,
         "fare": fare,
-        "currency": "IQD",
+        "currency": resolved_currency(conn),
         "status": "pending",
     }, "تم إنشاء طلب توصيل الطرد بنجاح", status=201)
 
@@ -1126,7 +1130,7 @@ def handle_cancel_order(conn: sqlite3.Connection, headers: Any, order_id: int) -
             "UPDATE orders SET status = 'cancelled', payment_status = ?, updated_at = ? WHERE id = ?",
             ("refunded" if refund else order["payment_status"], utc_now_iso(), order_id),
         )
-    return ok({"order_id": order_id, "status": "cancelled", "refund_amount": refund, "currency": "IQD"},
+    return ok({"order_id": order_id, "status": "cancelled", "refund_amount": refund, "currency": resolved_currency(conn)},
               "تم إلغاء الطلب بنجاح")
 
 
@@ -1149,5 +1153,5 @@ def handle_cancel_package(conn: sqlite3.Connection, headers: Any, pkg_id: int) -
             "UPDATE delivery_packages SET status = 'cancelled', payment_status = ?, updated_at = ? WHERE id = ?",
             ("refunded" if refund else pkg["payment_status"], utc_now_iso(), pkg_id),
         )
-    return ok({"package_id": pkg_id, "status": "cancelled", "refund_amount": refund, "currency": "IQD"},
+    return ok({"package_id": pkg_id, "status": "cancelled", "refund_amount": refund, "currency": resolved_currency(conn)},
               "تم إلغاء طلب التوصيل بنجاح")

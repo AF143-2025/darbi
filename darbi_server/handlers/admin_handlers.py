@@ -5,8 +5,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from ..config import ACTIVE_TRIP_STATUSES
-from ..db import get_setting, log_audit, write_tx
+from ..config import ACTIVE_TRIP_STATUSES, normalize_country_code, normalize_currency_code, normalize_locale
+from ..db import get_setting, log_audit, resolved_currency, resolved_currency_symbol, resolved_default_country_code, resolved_locale, write_tx
 from ..dispatch import get_busy_captain_ids
 from ..events import BROKER
 from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth
@@ -526,7 +526,20 @@ def handle_admin_settings(conn: sqlite3.Connection, headers: Any, method: str, b
     if method == "GET":
         rows = conn.execute("SELECT key, value, group_name, description, updated_at FROM system_settings ORDER BY key").fetchall()
         kv = {r["key"]: r["value"] for r in rows}
-        return ok({"settings": kv, "items": [dict(r) for r in rows]})
+        # Env-configured global values take precedence over stored
+        # settings; surface the resolved values so admin, public config
+        # and money inserts always agree.
+        kv.update({
+            "currency": resolved_currency(conn),
+            "currency_symbol": resolved_currency_symbol(conn),
+            "default_country_code": resolved_default_country_code(conn),
+            "locale": resolved_locale(conn),
+        })
+        items = [dict(r) for r in rows]
+        for item in items:
+            if item["key"] in kv:
+                item["value"] = kv[item["key"]]
+        return ok({"settings": kv, "items": items})
 
     if admin["role"] != "admin":
         raise ApiError(403, "صلاحية تعديل الإعدادات مقتصرة على المدير")
@@ -542,7 +555,7 @@ def handle_admin_settings(conn: sqlite3.Connection, headers: Any, method: str, b
         "min_payout_iqd": (1000.0, 10_000_000.0),
         "trip_search_timeout_seconds": (10.0, 600.0),
     }
-    allowed_text = {"app_name", "support_phone", "currency", "sandbox_otp_enabled"}
+    allowed_text = {"app_name", "support_phone", "currency", "currency_symbol", "default_country_code", "locale", "sandbox_otp_enabled"}
 
     now = utc_now_iso()
     changed: dict[str, str] = {}
@@ -561,6 +574,19 @@ def handle_admin_settings(conn: sqlite3.Connection, headers: Any, method: str, b
                 changed[k] = sval
             elif k in allowed_text:
                 sval = str(v).strip()
+                # Validate global config values; env vars still take
+                # precedence over these stored settings when set.
+                try:
+                    if k == "currency":
+                        sval = normalize_currency_code(sval)
+                    elif k == "default_country_code":
+                        sval = normalize_country_code(sval)
+                    elif k == "locale":
+                        sval = normalize_locale(sval)
+                    elif k == "currency_symbol" and not (1 <= len(sval) <= 12):
+                        raise ValueError("currency_symbol")
+                except ValueError:
+                    raise ApiError(422, f"قيمة إعداد {k} غير صالحة")
                 if k == "sandbox_otp_enabled" and sval not in ("0", "1"):
                     sval = "1" if str(v).lower() in ("true", "1", "yes") else "0"
                 conn.execute(
@@ -572,7 +598,13 @@ def handle_admin_settings(conn: sqlite3.Connection, headers: Any, method: str, b
 
     rows = conn.execute("SELECT key, value FROM system_settings").fetchall()
     kv = {r["key"]: r["value"] for r in rows}
-    BROKER.publish("pricing.updated", {"settings": {k: kv.get(k) for k in ("app_name", "support_phone", "currency")}}, broadcast_all=True)
+    kv.update({
+        "currency": resolved_currency(conn),
+        "currency_symbol": resolved_currency_symbol(conn),
+        "default_country_code": resolved_default_country_code(conn),
+        "locale": resolved_locale(conn),
+    })
+    BROKER.publish("pricing.updated", {"settings": {k: kv.get(k) for k in ("app_name", "support_phone", "currency", "currency_symbol", "default_country_code", "locale")}}, broadcast_all=True)
     return ok({"settings": kv}, "تم حفظ إعدادات المنظومة بنجاح")
 
 
@@ -682,15 +714,15 @@ def handle_admin_payout_decision(conn: sqlite3.Connection, headers: Any, payout_
             refund_bal = float(tx["balance_after"])
             create_notification(
                 conn, int(p["user_id"]), "تم رفض طلب السحب", "Payout Rejected",
-                f"أُعيد مبلغ {int(float(p['amount'])):,} د.ع إلى محفظتك.",
-                f"{int(float(p['amount'])):,} IQD was refunded to your wallet.",
+                f"أُعيد مبلغ {int(float(p['amount'])):,} {resolved_currency_symbol(conn)} إلى محفظتك.",
+                f"{int(float(p['amount'])):,} {resolved_currency(conn)} was refunded to your wallet.",
                 "payout.rejected", {"payout_id": payout_id}, emit_sse=False,
             )
         else:
             create_notification(
                 conn, int(p["user_id"]), "تم تحويل أرباحك", "Payout Approved",
-                f"تمت الموافقة على تحويل {int(float(p['amount'])):,} د.ع عبر {p['gateway']}.",
-                f"Payout of {int(float(p['amount'])):,} IQD via {p['gateway']} approved.",
+                f"تمت الموافقة على تحويل {int(float(p['amount'])):,} {resolved_currency_symbol(conn)} عبر {p['gateway']}.",
+                f"Payout of {int(float(p['amount'])):,} {resolved_currency(conn)} via {p['gateway']} approved.",
                 "payout.approved", {"payout_id": payout_id}, emit_sse=False,
             )
 

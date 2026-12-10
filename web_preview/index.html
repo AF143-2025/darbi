@@ -41,6 +41,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="stylesheet" href="darbi-theme.css">
   <script src="darbi-map.js"></script>
+  <script src="darbi-config.js"></script>
   <style>
     body {
       font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -146,14 +147,14 @@
         <div id="auth-step-phone" class="space-y-4">
           <div>
             <h2 class="text-lg font-black text-gray-900 dark:text-white" data-i18n="auth_title">تسجيل الدخول برقم الهاتف</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1" data-i18n="auth_phone_hint">أدخل رقم هاتفك العراقي لاستلام رمز التحقق OTP</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1" data-i18n="auth_phone_hint">أدخل رقم هاتفك (محلي أو دولي بصيغة +) لاستلام رمز التحقق OTP</p>
           </div>
 
           <div class="space-y-1.5">
-            <label for="auth-phone-input" class="text-xs font-bold text-gray-700 dark:text-gray-300 block" data-i18n="phone_label">رقم الهاتف العراقي</label>
+            <label for="auth-phone-input" class="text-xs font-bold text-gray-700 dark:text-gray-300 block" data-i18n="phone_label">رقم الهاتف</label>
             <div class="flex items-center gap-2" dir="ltr">
-              <span class="px-3 py-3 rounded-xl bg-gray-100 dark:bg-[#2A2A2A] border border-gray-200 dark:border-brandBorderDark text-xs font-black text-gray-800 dark:text-gray-200 select-none">🇮🇶 +964</span>
-              <input id="auth-phone-input" type="tel" inputmode="tel" autocomplete="tel" placeholder="770 123 4567" class="flex-1 bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-sm font-bold text-gray-900 dark:text-white outline-none transition-all">
+              <span class="px-3 py-3 rounded-xl bg-gray-100 dark:bg-[#2A2A2A] border border-gray-200 dark:border-brandBorderDark text-xs font-black text-gray-800 dark:text-gray-200 select-none" data-darbi-country-code>+964</span>
+              <input id="auth-phone-input" type="tel" inputmode="tel" autocomplete="tel" data-darbi-phone-input placeholder="07701234567" class="flex-1 bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-sm font-bold text-gray-900 dark:text-white outline-none transition-all">
             </div>
           </div>
 
@@ -1815,8 +1816,8 @@
         conn_polling: 'مزامنة تلقائية',
         auth_subtitle: 'تنقل ذكي أينما كنت',
         auth_title: 'تسجيل الدخول برقم الهاتف',
-        auth_phone_hint: 'أدخل رقم هاتفك العراقي لاستلام رمز التحقق OTP',
-        phone_label: 'رقم الهاتف العراقي',
+        auth_phone_hint: 'أدخل رقم هاتفك (محلي أو دولي بصيغة +) لاستلام رمز التحقق OTP',
+        phone_label: 'رقم الهاتف',
         send_otp_btn: 'إرسال رمز التحقق',
         verify_otp_title: 'تأكيد رمز التحقق',
         sent_to: 'تم الإرسال إلى',
@@ -2003,8 +2004,8 @@
         conn_polling: 'Auto Sync',
         auth_subtitle: 'Smart mobility, wherever you are',
         auth_title: 'Sign in with Phone Number',
-        auth_phone_hint: 'Enter your Iraqi mobile number to receive an OTP code',
-        phone_label: 'Iraqi Mobile Number',
+        auth_phone_hint: 'Enter your mobile number (local or international + format) to receive an OTP code',
+        phone_label: 'Mobile Number',
         send_otp_btn: 'Send Verification Code',
         verify_otp_title: 'Verify OTP Code',
         sent_to: 'Sent to',
@@ -2262,8 +2263,19 @@
     }
 
     function formatMoney(amount) {
+      // Configured currency/symbol/locale from /config/public
+      // (darbi-config.js); Iraqi defaults until it loads.
+      if (window.DarbiConfig) return DarbiConfig.formatMoney(amount, state.lang);
       const n = Math.round(Number(amount) || 0);
       return `${n.toLocaleString(state.lang === 'ar' ? 'ar-IQ' : 'en-US')} ${t('iqd')}`;
+    }
+
+    function applyGlobalConfig(cfg) {
+      if (!window.DarbiConfig || !cfg) return;
+      const c = DarbiConfig.apply(cfg, state.lang);
+      if (I18N.ar) I18N.ar.iqd = c.currencySymbol;
+      if (I18N.en) I18N.en.iqd = c.currency;
+      applyLanguage();
     }
 
     function showToast(msg, icon = '🚕', title = 'DARBI') {
@@ -2309,6 +2321,7 @@
       if (btn2) btn2.textContent = toggleLabel;
       const profLang = document.getElementById('profile-lang-value');
       if (profLang) profLang.textContent = isEn ? 'English' : 'العربية';
+      if (window.DarbiConfig) DarbiConfig.applyToDom(state.lang);
       renderDynamicLocalizedSections();
     }
 
@@ -2405,19 +2418,17 @@
     }
 
     // ================= 4. AUTHENTICATION =================
-    function normalizeIraqiPhone(raw) {
-      const digits = String(raw || '').replace(/[^\d]/g, '');
-      if (digits.startsWith('964') && digits.length >= 12) return '+' + digits;
-      if (digits.startsWith('07') && digits.length === 11) return '+964' + digits.slice(1);
-      if (digits.startsWith('7') && digits.length === 10) return '+964' + digits;
-      return raw.trim();
+    function normalizePhone(raw) {
+      // E.164 worldwide; local numbers completed with the configured
+      // default country code (darbi-config.js mirrors the server).
+      return window.DarbiConfig ? DarbiConfig.normalizePhone(raw) : null;
     }
 
     async function handleRequestOtp(isResend = false) {
       const rawPhone = document.getElementById('auth-phone-input').value;
-      const phone = normalizeIraqiPhone(rawPhone);
-      if (!/^\+9647[3-9]\d{8}$/.test(phone)) {
-        showToast(state.lang === 'ar' ? 'يرجى إدخال رقم هاتف عراقي صحيح (مثال: 07701234567)' : 'Enter a valid Iraqi phone (e.g. 07701234567)', '⚠️');
+      const phone = normalizePhone(rawPhone);
+      if (!phone) {
+        showToast(state.lang === 'ar' ? 'يرجى إدخال رقم هاتف صحيح (مثال: 07701234567 أو +971501234567)' : 'Enter a valid phone (e.g. 07701234567 or +971501234567)', '⚠️');
         return;
       }
 
@@ -2482,7 +2493,7 @@
     }
 
     async function handleVerifyOtp() {
-      const phone = document.getElementById('auth-phone-display').textContent || normalizeIraqiPhone(document.getElementById('auth-phone-input').value);
+      const phone = document.getElementById('auth-phone-display').textContent || normalizePhone(document.getElementById('auth-phone-input').value);
       const otp = document.getElementById('auth-otp-input').value.trim();
       const name = document.getElementById('auth-name-input').value.trim();
       if (!otp || otp.length < 4) {
@@ -2511,6 +2522,7 @@
       const res = await apiFetch('/config/public', { silent: true, skipAuth: true });
       if (res.success && res.data) {
         state.publicConfig = res.data;
+        applyGlobalConfig(res.data);
         if (wrap) wrap.classList.toggle('hidden', res.data.sandbox_otp_enabled !== true);
       } else if (wrap) {
         wrap.classList.add('hidden');
@@ -2597,7 +2609,7 @@
       if (profRes.status === 401) return;
       document.getElementById('app-header').classList.remove('hidden');
       document.getElementById('bottom-bar').classList.remove('hidden');
-      if (cfgRes.success && cfgRes.data) state.publicConfig = cfgRes.data;
+      if (cfgRes.success && cfgRes.data) { state.publicConfig = cfgRes.data; applyGlobalConfig(cfgRes.data); }
 
       if (profRes.success && profRes.data) {
         const d = profRes.data.user || profRes.data;

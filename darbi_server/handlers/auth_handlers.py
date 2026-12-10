@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS, is_production, service_area_bbox
-from ..db import get_setting, log_audit, write_tx
+from ..db import get_setting, log_audit, resolved_currency, resolved_currency_symbol, resolved_default_country_code, resolved_locale, write_tx
 from ..events import BROKER, TICKET_MANAGER
 from ..http_utils import ApiError, extract_bearer_token, ok, parse_int, require_auth, validate_document_url
 from ..pricing import ensure_wallet
@@ -19,7 +19,7 @@ from ..security import (
     hash_otp,
     issue_auth_token,
     issue_registration_grant,
-    normalize_iraqi_phone,
+    normalize_phone,
     parse_iso,
     revoke_token,
     utc_now,
@@ -51,7 +51,13 @@ def handle_public_config(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]
         "service_area": {"mode": "global" if bbox is None else "bbox", "bbox": list(bbox) if bbox else None},
         "app_name": get_setting(conn, "app_name", "DARBI | دَرْبي"),
         "support_phone": get_setting(conn, "support_phone", "+9647800000000"),
-        "currency": get_setting(conn, "currency", "IQD"),
+        # Global phone/currency/locale contract (env > admin setting >
+        # Iraqi defaults). Clients format money and local phone input
+        # from these; E.164 numbers from any country are accepted.
+        "default_country_code": resolved_default_country_code(conn),
+        "currency": resolved_currency(conn),
+        "currency_symbol": resolved_currency_symbol(conn),
+        "locale": resolved_locale(conn),
         "captain_commission_rate": float(get_setting(conn, "captain_commission_rate", "15")),
         "free_waiting_minutes": int(float(get_setting(conn, "free_waiting_minutes", "5"))),
         "waiting_fee_per_min": float(get_setting(conn, "waiting_fee_per_min", "250")),
@@ -67,9 +73,9 @@ def handle_public_config(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]
 
 
 def _request_otp_for_role(conn: sqlite3.Connection, body: dict[str, Any], role: str) -> tuple[int, dict[str, Any]]:
-    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    phone = normalize_phone(str(body.get("phone", "")), resolved_default_country_code(conn))
     if not phone:
-        raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح مثل 07701234567 أو 07801234567")
+        raise ApiError(422, f"يرجى إدخال رقم هاتف صحيح بصيغة دولية مثل {resolved_default_country_code(conn)}7701234567 أو بصيغة محلية مثل 07701234567")
 
     sandbox = sandbox_enabled(conn)
     if not sandbox and not otp_provider_configured():
@@ -150,9 +156,9 @@ def handle_customer_request_otp(conn: sqlite3.Connection, body: dict[str, Any]) 
 
 
 def handle_customer_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    phone = normalize_phone(str(body.get("phone", "")), resolved_default_country_code(conn))
     if not phone:
-        raise ApiError(422, "رقم الهاتف العراقي غير صحيح")
+        raise ApiError(422, "رقم الهاتف غير صحيح")
     otp = str(body.get("otp", "")).strip()
     _verify_otp_row(conn, phone, otp, "customer")
 
@@ -203,9 +209,9 @@ def handle_captain_request_otp(conn: sqlite3.Connection, body: dict[str, Any]) -
 
 
 def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    phone = normalize_phone(str(body.get("phone", "")), resolved_default_country_code(conn))
     if not phone:
-        raise ApiError(422, "رقم الهاتف العراقي غير صحيح")
+        raise ApiError(422, "رقم الهاتف غير صحيح")
     otp = str(body.get("otp", "")).strip()
     _verify_otp_row(conn, phone, otp, "captain")
 
@@ -249,11 +255,11 @@ def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) ->
 
 def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     name = str(body.get("name", "")).strip()
-    phone = normalize_iraqi_phone(str(body.get("phone", "")))
+    phone = normalize_phone(str(body.get("phone", "")), resolved_default_country_code(conn))
     if len(name) < 2 or len(name) > 100:
         raise ApiError(422, "يرجى إدخال اسم الكابتن الكامل")
     if not phone:
-        raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح")
+        raise ApiError(422, "يرجى إدخال رقم هاتف صحيح بصيغة دولية أو محلية")
 
     otp_code = str(body.get("otp") or "").strip()
     reg_token = str(body.get("registration_token") or "").strip()
