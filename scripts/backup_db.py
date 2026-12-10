@@ -19,7 +19,7 @@ def create_verified_backup(db_path: Path, out_dir: Path, keep: int = 14) -> Path
         raise FileNotFoundError(f"Source database does not exist: {db_path}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     dest = out_dir / f"{db_path.stem}_{ts}.sqlite-backup"
 
     src_conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=15.0)
@@ -36,9 +36,16 @@ def create_verified_backup(db_path: Path, out_dir: Path, keep: int = 14) -> Path
         res = verify_conn.execute("PRAGMA integrity_check").fetchone()
         if not res or res[0] != "ok":
             raise RuntimeError(f"Backup integrity check failed for {dest}: {res}")
+        fk = verify_conn.execute("PRAGMA foreign_key_check").fetchall()
+        if fk:
+            raise RuntimeError(f"Backup foreign-key check failed for {dest}: {len(fk)} violations")
     finally:
         verify_conn.close()
 
+    try:
+        dest.chmod(0o600)
+    except OSError:
+        pass
     if keep > 0:
         existing = sorted(
             out_dir.glob(f"{db_path.stem}_*.sqlite-backup"),

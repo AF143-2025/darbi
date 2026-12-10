@@ -2,7 +2,9 @@
 <html lang="ar" dir="rtl" class="overflow-x-hidden w-full max-w-full">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#171717">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <title>دَرْبي كابتن | DARBI CAPTAIN</title>
 
   <!-- Google Fonts: Cairo + Plus Jakarta Sans -->
@@ -226,6 +228,14 @@
               <div>
                 <label for="reg-phone" class="block font-bold text-gray-700 mb-1" data-i18n="phone_label">رقم الهاتف</label>
                 <input type="tel" id="reg-phone" value="" dir="ltr" placeholder="07XXXXXXXXX" oninput="onRegPhoneChanged()" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 font-mono font-bold text-gray-900 focus:outline-none focus:border-brandGold focus:bg-white">
+              </div>
+              <div>
+                <label for="reg-gender" class="block font-bold text-gray-700 mb-1">الجنس (لأغراض فئة نواعم)</label>
+                <select id="reg-gender" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 font-bold text-gray-900 focus:outline-none focus:border-brandGold">
+                  <option value="">— اختر —</option>
+                  <option value="male">ذكر</option>
+                  <option value="female">أنثى</option>
+                </select>
               </div>
               <div>
                 <label for="reg-city" class="block font-bold text-gray-700 mb-1" data-i18n="reg_city">المحافظة</label>
@@ -2278,6 +2288,7 @@
           name: document.getElementById('reg-name').value.trim(),
           phone: document.getElementById('reg-phone').value.trim(),
           city_id: Number(document.getElementById('reg-city').value) || 1,
+          gender: document.getElementById('reg-gender')?.value || null,
           national_id_number: document.getElementById('reg-national-id').value.trim(),
           license_number: document.getElementById('reg-license-number').value.trim(),
           vehicle_category_id: Number(document.getElementById('reg-vehicle-category').value) || 1,

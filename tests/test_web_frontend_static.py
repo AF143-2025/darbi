@@ -108,7 +108,7 @@ def test_workspace_cleanup_no_bak_or_obsolete_patch_scripts() -> None:
     assert not bak_files, f"Leftover backup files found in web_preview/: {bak_files}"
 
     leftover_scripts = [name for name in OBSOLETE_PATCH_SCRIPTS if (WORKSPACE_DIR / name).exists()]
-    assert not leftover_scripts, f"Obsolete patch scripts still present in D:\\DARBI: {leftover_scripts}"
+    assert not leftover_scripts, f"Obsolete patch scripts still present in workspace: {leftover_scripts}"
 
 
 @pytest.mark.parametrize("filename,token_key", HTML_FILES)

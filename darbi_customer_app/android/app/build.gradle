@@ -45,7 +45,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            // TODO(operator): configure a real release keystore; never ship debug-signed builds.
             minifyEnabled false
             shrinkResources false
         }

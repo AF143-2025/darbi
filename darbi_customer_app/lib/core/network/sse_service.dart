@@ -104,7 +104,7 @@ class SseService {
     _client = client;
 
     try {
-      final request = http.Request('GET', Uri.parse(ApiEndpoints.eventsStream(_token!)));
+      final request = http.Request('GET', Uri.parse(ApiEndpoints.eventsStream));
       request.headers['Accept'] = 'text/event-stream';
       request.headers['Cache-Control'] = 'no-cache';
       request.headers['Authorization'] = 'Bearer $_token';

@@ -1,7 +1,7 @@
 # توثيق واجهات برمجة التطبيقات (API Documentation) | مشروع DARBI
 ## الإصدار: V2.0 (Unified Python + SQLite REST & SSE Server)
 
-تعتمد منصة **DARBI** خادماً مركزياً موحداً (`D:\DARBI\darbi_server\`) يخدم نفس المصدر (`Same-Origin`) على المنفذ `8085` لكل من:
+تعتمد منصة **DARBI** خادماً مركزياً موحداً (`darbi_server/`) يخدم نفس المصدر (`Same-Origin`) على المنفذ `8085` لكل من:
 1. **تطبيق الزبون الويب والموبايل** (`web_preview/index.html` و `darbi_customer_app`)
 2. **تطبيق الكابتن** (`web_preview/captain.html`)
 3. **لوحة تحكم الإدارة** (`web_preview/admin.html`)
@@ -39,7 +39,7 @@
 - `GET /api/v1/maps/search?q=<query>&lat=<lat>&lng=<lng>` -> بحث الأماكن المخبأ (Google Places إذا توفر `GOOGLE_MAPS_API_KEY`، وإلا Nominatim / Photon).
 - `GET /api/v1/maps/reverse?lat=<lat>&lng=<lng>` -> تحويل الإحداثيات إلى عنوان عربي/إنجليزي.
 - `POST /api/v1/maps/route` `{pickup_lat, pickup_lng, dropoff_lat, dropoff_lng}` -> `{distance_km, duration_min, geometry, route_source}` (`google_routes`, `osrm`, أو `fallback_estimate`).
-- `GET /api/v1/events/stream?token=<TOKEN>` (يدعم `Last-Event-ID`):
+- `GET /api/v1/events/stream?ticket=<TICKET>` بعد `POST /api/v1/events/ticket` (يدعم `Last-Event-ID`):
   - صيغة الحدث: `id: <seq>\nevent: <event_name>\ndata: {"id": <seq>, "event": "<event_name>", "data": {...}, "timestamp": "..."}`
   - الأحداث: `connected`, `trip.created`, `trip.updated`, `trip.cancelled`, `trip.no_driver`, `captain.location`, `captain.status`, `chat.message`, `surge.updated`, `pricing.updated`, `wallet.updated`, `kyc.updated`, `payout.updated`, `complaint.created`, `complaint.updated`, `notification.created`.
 
@@ -113,3 +113,12 @@
 - `GET /admin/payouts`, `POST /admin/payouts/{id}/decision` `{decision: 'approved'|'rejected', admin_notes?}`.
 - `GET /admin/reports/finance?from=&to=` -> `{summary, daily_breakdown, trips}`.
 - `GET /admin/audit-logs`.
+
+
+## 7. إضافات الإطلاق
+
+- `POST /customer/orders/{id}/cancel` و`POST /customer/delivery/packages/{id}/cancel`: إلغاء مع استرداد محفظة عند الدفع المسبق.
+- `GET /admin/orders`، `POST /admin/orders/{id}/status`، `GET /admin/packages`، `POST /admin/packages/{id}/status`: تشغيل الطلبات والطرود (إسناد كابتن للطرد عند `assigned`).
+- طلبات المال (شحن/طلب/سحب) تقبل `idempotency_key`؛ إعادة الإرسال بنفس المفتاح تعيد نفس النتيجة دون خصم مكرر.
+- أجرة المحفظة تُحجز عند طلب الرحلة وتُسوّى بالفرق عند تأكيد الدفع، وتُسترد عند الإلغاء أو عدم العثور على كابتن.
+- في الإنتاج: sandbox/demo معطلة، OTP عبر webhook المزود فقط، والدفع الإلكتروني مرفوض حتى ربط بوابة حقيقية.

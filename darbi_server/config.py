@@ -13,6 +13,41 @@ OSRM_BASE_URL = os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org
 NOMINATIM_BASE_URL = os.environ.get("NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org")
 PHOTON_BASE_URL = os.environ.get("PHOTON_BASE_URL", "https://photon.komoot.io")
 
+
+def env_name() -> str:
+    """Deployment environment: development (default), staging, or production."""
+    return os.environ.get("DARBI_ENV", "development").strip().lower() or "development"
+
+
+def is_production() -> bool:
+    return env_name() in ("production", "prod")
+
+
+def env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def seed_demo_data() -> bool:
+    """Demo captain/coupons/shops are seeded outside production unless disabled."""
+    return (not is_production()) and env_flag("DARBI_SEED_DEMO_DATA", default=True)
+
+
+def cors_allowed_origins() -> list[str]:
+    raw = os.environ.get("DARBI_CORS_ORIGINS", "").strip()
+    if raw:
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    # Same-origin web apps need no CORS. Development keeps the historic
+    # permissive behaviour for local Flutter/web tooling; production does not.
+    return [] if is_production() else ["*"]
+
+
+def trust_proxy_headers() -> bool:
+    """Only honour X-Forwarded-For behind a proxy the operator controls."""
+    return env_flag("DARBI_TRUST_PROXY", default=False)
+
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 5
 OTP_RATE_LIMIT_MAX = 5

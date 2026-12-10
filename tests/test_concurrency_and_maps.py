@@ -27,7 +27,7 @@ pytestmark = pytest.mark.concurrency
 @pytest.fixture(scope="module", autouse=True)
 def ensure_backend_up() -> None:
     if not wait_for_server(DEFAULT_BASE_URL, timeout_sec=5.0):
-        pytest.skip(f"DARBI central server not reachable at {DEFAULT_BASE_URL}/api/v1/health")
+        pytest.fail(f"DARBI central server not reachable at {DEFAULT_BASE_URL}/api/v1/health")
 
 
 def test_two_plus_captains_accept_race_condition_atomic_lock() -> None:
@@ -159,7 +159,7 @@ def test_concurrent_wallet_payout_overdraft_prevention() -> None:
         "POST",
         f"/api/v1/admin/customers/{cust_id}/wallet",
         token=admin_token,
-        json_body={"amount": 50000, "type": "credit", "reason": "QA payout race funding"},
+        json_body={"amount": 150000, "type": "credit", "reason": "QA payout race funding"},
     )
     # Complete a VIP long trip (Karrada -> Baghdad Airport) so captain net balance exceeds min_payout_iqd (10,000 IQD)
     s_req, b_req, _ = api_request(

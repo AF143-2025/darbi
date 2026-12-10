@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import WEB_PREVIEW_DIR
+from .config import WEB_PREVIEW_DIR, cors_allowed_origins, is_production, trust_proxy_headers
 from .db import connect, init_db
 from .dispatch import start_timeout_sweeper
 from .events import BROKER, TICKET_MANAGER
@@ -44,10 +44,22 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
         pass
 
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        allowed = cors_allowed_origins()
+        if "*" in allowed:
+            self.send_header("Access-Control-Allow-Origin", "*")
+        elif origin and origin in allowed:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Accept-Language, X-App-Locale, Idempotency-Key, Last-Event-ID")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+        if is_production():
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -72,6 +84,9 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         self._handle_request("GET")
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._handle_request("HEAD")
+
     def do_POST(self) -> None:  # noqa: N802
         self._handle_request("POST")
 
@@ -92,11 +107,15 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/"):
             body: dict[str, Any] = {}
-            if method in ("POST", "PUT"):
+            if method in ("POST", "PUT", "DELETE"):
                 try:
-                    length = max(0, int(self.headers.get("Content-Length", "0") or "0"))
+                    length = int(self.headers.get("Content-Length", "0") or "0")
                 except ValueError:
-                    length = 0
+                    self._send_json(400, fail(400, "ترويسة Content-Length غير صالحة")[1])
+                    return
+                if length < 0:
+                    self._send_json(400, fail(400, "ترويسة Content-Length غير صالحة")[1])
+                    return
                 if length > 5_000_000:
                     self._send_json(413, fail(413, "حجم الطلب كبير جداً")[1])
                     return
@@ -112,6 +131,10 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
                     return
 
             client_ip = self.client_address[0] if self.client_address else "127.0.0.1"
+            if trust_proxy_headers():
+                forwarded = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                if forwarded:
+                    client_ip = forwarded
             conn = connect(self.server.db_path)
             try:
                 status, payload = dispatch_api(conn, method, path, query, self.headers, body, client_ip=client_ip)
@@ -120,8 +143,8 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
                 conn.close()
             return
 
-        if method == "GET":
-            self._serve_static(path)
+        if method in ("GET", "HEAD"):
+            self._serve_static(path, head_only=(method == "HEAD"))
         else:
             self._send_json(405, fail(405, "Method Not Allowed")[1])
 
@@ -183,7 +206,7 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
         finally:
             BROKER.unsubscribe(sub.client_id)
 
-    def _serve_static(self, path: str) -> None:
+    def _serve_static(self, path: str, head_only: bool = False) -> None:
         rel = path.lstrip("/") or "index.html"
         target = (self.server.web_dir / rel).resolve()
         if not target.is_relative_to(self.server.web_dir):
@@ -206,8 +229,17 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self._send_cors_headers()
+        if target.suffix == ".html":
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com; "
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
+                "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
+                "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            )
         self.end_headers()
-        self.wfile.write(data)
+        if not head_only:
+            self.wfile.write(data)
 
 
 def create_server(host: str = "0.0.0.0", port: int = 8085, db_path: str | None = None) -> tuple[DarbiHTTPServer, threading.Thread]:

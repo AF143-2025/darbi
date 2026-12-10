@@ -62,7 +62,7 @@ def handle_admin_overview(conn: sqlite3.Connection, headers: Any) -> tuple[int, 
         "total_commission_iqd": round(float(rev["commission"]), 2),
         "total_captain_net_iqd": round(float(rev["net"]), 2),
         "commission_rate": float(get_setting(conn, "captain_commission_rate", "15")),
-        "online_captains": [format_captain(conn, c, include_docs=False) for c in online_caps],
+        "online_captains": [format_captain(conn, c, include_docs=False, include_sensitive=False) for c in online_caps],
         "active_trips_list": [format_trip(conn, t) for t in active_trips_rows],
     })
 
@@ -94,8 +94,24 @@ def handle_admin_assign_trip(conn: sqlite3.Connection, headers: Any, trip_id: in
         cap = conn.execute("SELECT * FROM captains WHERE id = ? AND is_active = 1 AND verification_status = 'approved'", (cap_id,)).fetchone()
         if not cap:
             raise ApiError(404, "الكابتن غير موجود أو غير معتمد")
+        if not cap["is_online"]:
+            raise ApiError(409, "الكابتن غير متصل بالشبكة حالياً")
         if cap_id in get_busy_captain_ids(conn):
             raise ApiError(409, "الكابتن مشغول برحلة أخرى حالياً")
+        trip_pre = conn.execute("SELECT * FROM trips WHERE id = ? AND status = 'pending' AND captain_id IS NULL", (trip_id,)).fetchone()
+        if not trip_pre:
+            raise ApiError(409, "الرحلة غير متاحة للإسناد اليدوي")
+        veh = conn.execute(
+            "SELECT cv.vehicle_category_id, vc.code FROM captain_vehicles cv JOIN vehicle_categories vc ON vc.id = cv.vehicle_category_id "
+            "WHERE cv.captain_id = ? AND cv.is_active = 1 LIMIT 1", (cap_id,),
+        ).fetchone()
+        if not veh or int(veh["vehicle_category_id"]) != int(trip_pre["vehicle_category_id"]):
+            raise ApiError(422, "فئة مركبة الكابتن لا تطابق فئة الرحلة")
+        if veh["code"] == "women" and cap["gender"] != "female":
+            raise ApiError(422, "هذه الفئة مخصصة للكابتنات السيدات")
+        from ..dispatch import parse_rejected_ids
+        if cap_id in parse_rejected_ids(trip_pre["rejected_captain_ids"]):
+            raise ApiError(409, "الكابتن رفض هذه الرحلة مسبقاً")
 
         now = utc_now_iso()
         cur = conn.execute(
@@ -126,11 +142,18 @@ def handle_admin_cancel_trip(conn: sqlite3.Connection, headers: Any, trip_id: in
         trip = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
         if not trip:
             raise ApiError(404, "الرحلة غير موجودة")
-        if trip["status"] in ("payment_confirmed", "cancelled", "no_driver_found"):
-            raise ApiError(400, "الرحلة منتهية بالفعل")
+        if trip["status"] not in ("pending", "accepted", "arriving", "arrived", "waiting"):
+            raise ApiError(400, "لا يمكن إلغاء رحلة منطلقة أو منتهية من الإدارة، استخدم تسوية الدعم")
+        if trip["wallet_hold_amount"] and float(trip["wallet_hold_amount"]) > 0:
+            wallet_credit(conn, int(trip["customer_id"]), float(trip["wallet_hold_amount"]), "refund",
+                          f"استرداد حجز أجرة الرحلة {trip['trip_number']}",
+                          f"Trip hold refund {trip['trip_number']}", str(trip_id))
+        if trip["coupon_code"]:
+            conn.execute("UPDATE coupons SET uses_count = MAX(0, uses_count - 1) WHERE UPPER(code) = UPPER(?)",
+                         (trip["coupon_code"],))
         now = utc_now_iso()
         conn.execute(
-            "UPDATE trips SET status = 'cancelled', cancelled_by = 'admin', cancellation_reason = ?, cancelled_at = ?, updated_at = ? WHERE id = ?",
+            "UPDATE trips SET status = 'cancelled', cancelled_by = 'admin', wallet_hold_amount = 0, cancellation_reason = ?, cancelled_at = ?, updated_at = ? WHERE id = ?",
             (reason, now, now, trip_id),
         )
         trip_payload = format_trip(conn, conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone())
@@ -146,9 +169,10 @@ def handle_admin_cancel_trip(conn: sqlite3.Connection, headers: Any, trip_id: in
 
 
 def handle_admin_captains(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
-    require_auth(conn, headers, "admin", "dispatcher")
-    rows = conn.execute("SELECT * FROM captains ORDER BY id DESC").fetchall()
-    return ok([format_captain(conn, r) for r in rows])
+    admin = require_auth(conn, headers, "admin", "dispatcher")
+    rows = conn.execute("SELECT * FROM captains ORDER BY id DESC LIMIT 200").fetchall()
+    sensitive = admin["role"] == "admin"
+    return ok([format_captain(conn, r, include_docs=sensitive, include_sensitive=sensitive) for r in rows])
 
 
 def handle_admin_captain_status(conn: sqlite3.Connection, headers: Any, cap_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -176,7 +200,7 @@ def handle_admin_captain_status(conn: sqlite3.Connection, headers: Any, cap_id: 
 
 
 def handle_admin_kyc_list(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
-    require_auth(conn, headers, "admin", "dispatcher")
+    require_auth(conn, headers, "admin")
     rows = conn.execute(
         "SELECT * FROM captains ORDER BY CASE verification_status WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END, id DESC"
     ).fetchall()
@@ -198,6 +222,14 @@ def handle_admin_kyc_decision(conn: sqlite3.Connection, headers: Any, cap_id: in
         if not cap:
             raise ApiError(404, "ملف الكابتن غير موجود")
 
+        if decision == "approved":
+            doc_types = {r["doc_type"] for r in conn.execute(
+                "SELECT doc_type FROM captain_documents WHERE captain_id = ?", (cap_id,)).fetchall()}
+            required = {"national_id", "driver_license", "vehicle_registration", "profile_photo"}
+            if not required.issubset(doc_types):
+                raise ApiError(422, "لا يمكن اعتماد كابتن قبل اكتمال وثائق التوثيق الأربعة")
+            if not cap["national_id_number"] or not cap["license_number"]:
+                raise ApiError(422, "رقم الهوية ورقم الإجازة مطلوبان قبل الاعتماد")
         conn.execute(
             """
             UPDATE captains SET
@@ -236,8 +268,8 @@ def handle_admin_kyc_decision(conn: sqlite3.Connection, headers: Any, cap_id: in
 
 
 def handle_admin_customers(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
-    require_auth(conn, headers, "admin", "dispatcher")
-    rows = conn.execute("SELECT * FROM users WHERE role = 'customer' AND deleted_at IS NULL ORDER BY id DESC").fetchall()
+    require_auth(conn, headers, "admin")
+    rows = conn.execute("SELECT * FROM users WHERE role = 'customer' AND deleted_at IS NULL ORDER BY id DESC LIMIT 200").fetchall()
     result = []
     for r in rows:
         item = format_user_summary(conn, r)
@@ -364,8 +396,8 @@ def handle_admin_categories(conn: sqlite3.Connection, headers: Any, method: str,
                 (
                     name_ar, name_en, code, base_fare, per_km, per_min, min_fare,
                     cancel_fee, free_wait, wait_fee, comm_rate,
-                    int(body.get("capacity", 4)), body.get("description_ar"), body.get("description_en"),
-                    int(body.get("sort_order", 10)), 1 if body.get("is_active", True) else 0, now, now,
+                    parse_int(body.get("capacity", 4), "السعة", 1, 20), body.get("description_ar"), body.get("description_en"),
+                    parse_int(body.get("sort_order", 10), "الترتيب", 0, 1000), 1 if body.get("is_active", True) else 0, now, now,
                 ),
             )
             cat_row = dict(conn.execute("SELECT * FROM vehicle_categories WHERE id = ?", (cur.lastrowid,)).fetchone())
@@ -457,7 +489,7 @@ def handle_admin_zones(conn: sqlite3.Connection, headers: Any) -> tuple[int, dic
 
 
 def handle_admin_update_zone(conn: sqlite3.Connection, headers: Any, zone_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    admin = require_auth(conn, headers, "admin", "dispatcher")
+    admin = require_auth(conn, headers, "admin")
     surge = parse_positive_float(body.get("surge_multiplier"), "مضاعف الذروة", 1.0, 5.0)
     now = utc_now_iso()
 
@@ -479,7 +511,7 @@ def handle_admin_update_zone(conn: sqlite3.Connection, headers: Any, zone_id: in
 
 
 def handle_admin_reset_surge(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
-    admin = require_auth(conn, headers, "admin", "dispatcher")
+    admin = require_auth(conn, headers, "admin")
     now = utc_now_iso()
     with write_tx(conn):
         conn.execute("UPDATE zones SET surge_multiplier = 1.0, updated_at = ?", (now,))
@@ -540,7 +572,7 @@ def handle_admin_settings(conn: sqlite3.Connection, headers: Any, method: str, b
 
     rows = conn.execute("SELECT key, value FROM system_settings").fetchall()
     kv = {r["key"]: r["value"] for r in rows}
-    BROKER.publish("pricing.updated", {"settings": kv}, broadcast_all=True)
+    BROKER.publish("pricing.updated", {"settings": {k: kv.get(k) for k in ("app_name", "support_phone", "currency")}}, broadcast_all=True)
     return ok({"settings": kv}, "تم حفظ إعدادات المنظومة بنجاح")
 
 
@@ -549,6 +581,8 @@ def handle_admin_coupons(conn: sqlite3.Connection, headers: Any, method: str, co
     if method == "GET":
         rows = conn.execute("SELECT * FROM coupons ORDER BY id DESC").fetchall()
         return ok([dict(r) for r in rows])
+    if admin["role"] != "admin":
+        raise ApiError(403, "صلاحية إدارة الكوبونات مقتصرة على المدير")
 
     now = utc_now_iso()
     if method == "POST":
@@ -595,7 +629,7 @@ def handle_admin_coupons(conn: sqlite3.Connection, headers: Any, method: str, co
         if not existing:
             raise ApiError(404, "الكوبون غير موجود")
         is_active = int(bool(body["is_active"])) if "is_active" in body else int(existing["is_active"])
-        dval = parse_positive_float(body["discount_value"], "قيمة الخصم", 1.0) if "discount_value" in body else float(existing["discount_value"])
+        dval = parse_positive_float(body["discount_value"], "قيمة الخصم", 1.0, 100.0 if existing["discount_type"] == "percentage" else 500_000.0) if "discount_value" in body else float(existing["discount_value"])
         max_uses = int(parse_positive_float(body["max_uses"], "حد الاستخدام", 1.0)) if "max_uses" in body else int(existing["max_uses"])
         conn.execute(
             "UPDATE coupons SET is_active = ?, discount_value = ?, max_uses = ?, valid_until = ?, updated_at = ? WHERE id = ?",
@@ -607,7 +641,7 @@ def handle_admin_coupons(conn: sqlite3.Connection, headers: Any, method: str, co
 
 
 def handle_admin_payouts(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
-    require_auth(conn, headers, "admin", "dispatcher")
+    require_auth(conn, headers, "admin")
     rows = conn.execute(
         """
         SELECT p.*, u.name AS captain_name, u.phone AS captain_phone
@@ -670,12 +704,16 @@ def handle_admin_payout_decision(conn: sqlite3.Connection, headers: Any, payout_
 
 
 def handle_admin_finance_report(conn: sqlite3.Connection, headers: Any, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
-    require_auth(conn, headers, "admin", "dispatcher")
+    require_auth(conn, headers, "admin")
     date_from = (query.get("from") or [""])[0].strip()
     date_to = (query.get("to") or [""])[0].strip()
 
-    where_clause = "WHERE status IN ('completed', 'payment_confirmed')"
+    where_clause = "WHERE status = 'payment_confirmed'"
     params: list[Any] = []
+    import re as _re
+    for _d in (date_from, date_to):
+        if _d and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", _d):
+            raise ApiError(422, "صيغة التاريخ يجب أن تكون YYYY-MM-DD")
     if date_from:
         where_clause += " AND substr(created_at, 1, 10) >= ?"
         params.append(date_from)
@@ -749,3 +787,124 @@ def handle_admin_audit_logs(conn: sqlite3.Connection, headers: Any) -> tuple[int
         """
     ).fetchall()
     return ok([dict(r) for r in rows])
+
+
+_ORDER_FLOW = {
+    "pending": {"confirmed", "cancelled"},
+    "confirmed": {"preparing", "cancelled"},
+    "preparing": {"ready_for_pickup", "cancelled"},
+    "ready_for_pickup": {"out_for_delivery", "cancelled"},
+    "out_for_delivery": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+_PACKAGE_FLOW = {
+    "pending": {"assigned", "cancelled"},
+    "assigned": {"picked_up", "cancelled"},
+    "picked_up": {"in_transit"},
+    "in_transit": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+
+def handle_admin_orders(conn: sqlite3.Connection, headers: Any, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+    require_auth(conn, headers, "admin", "dispatcher")
+    status_filter = (query.get("status") or [""])[0].strip()
+    sql = "SELECT o.*, s.name_ar AS shop_name FROM orders o JOIN shops s ON s.id = o.shop_id WHERE 1=1"
+    params: list[Any] = []
+    if status_filter and status_filter != "all":
+        sql += " AND o.status = ?"
+        params.append(status_filter)
+    sql += " ORDER BY o.id DESC LIMIT 100"
+    return ok([dict(r) for r in conn.execute(sql, params).fetchall()])
+
+
+def handle_admin_order_status(conn: sqlite3.Connection, headers: Any, order_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    admin = require_auth(conn, headers, "admin", "dispatcher")
+    next_status = str(body.get("status", "")).strip()
+    with write_tx(conn):
+        order = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if not order:
+            raise ApiError(404, "الطلب غير موجود")
+        if next_status not in _ORDER_FLOW.get(order["status"], set()):
+            raise ApiError(422, f"انتقال غير مسموح من {order['status']} إلى {next_status}")
+        refund = 0.0
+        pay_status = order["payment_status"]
+        if next_status == "cancelled" and order["payment_method"] == "wallet" and pay_status == "paid":
+            refund = float(order["total_amount"])
+            wallet_credit(conn, int(order["customer_id"]), refund, "refund",
+                          f"استرداد قيمة الطلب الملغي {order['order_number']}",
+                          f"Refund for cancelled order {order['order_number']}", str(order_id))
+            pay_status = "refunded"
+        if next_status == "delivered" and order["payment_method"] == "cash":
+            pay_status = "paid"
+        conn.execute(
+            "UPDATE orders SET status = ?, payment_status = ?, delivered_at = ?, updated_at = ? WHERE id = ?",
+            (next_status, pay_status, utc_now_iso() if next_status == "delivered" else order["delivered_at"],
+             utc_now_iso(), order_id),
+        )
+        updated = dict(conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone())
+        log_audit(conn, int(admin["id"]), "order.status_updated", "order", order_id, {"status": next_status})
+        create_notification(conn, int(order["customer_id"]), "تحديث طلبك", "Order update",
+                            f"حالة طلبك {order['order_number']}: {next_status}",
+                            f"Your order {order['order_number']} is now {next_status}.",
+                            "order.updated", {"order_id": order_id, "status": next_status}, emit_sse=False)
+    BROKER.publish("order.updated", updated, user_ids=[int(order["customer_id"])], roles=["admin", "dispatcher"])
+    return ok(updated, "تم تحديث حالة الطلب")
+
+
+def handle_admin_packages(conn: sqlite3.Connection, headers: Any, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
+    require_auth(conn, headers, "admin", "dispatcher")
+    status_filter = (query.get("status") or [""])[0].strip()
+    sql = "SELECT * FROM delivery_packages WHERE 1=1"
+    params: list[Any] = []
+    if status_filter and status_filter != "all":
+        sql += " AND status = ?"
+        params.append(status_filter)
+    sql += " ORDER BY id DESC LIMIT 100"
+    return ok([dict(r) for r in conn.execute(sql, params).fetchall()])
+
+
+def handle_admin_package_status(conn: sqlite3.Connection, headers: Any, pkg_id: int, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    admin = require_auth(conn, headers, "admin", "dispatcher")
+    next_status = str(body.get("status", "")).strip()
+    cap_id = parse_int(body["captain_id"], "الكابتن", 1) if body.get("captain_id") is not None else None
+    with write_tx(conn):
+        pkg = conn.execute("SELECT * FROM delivery_packages WHERE id = ?", (pkg_id,)).fetchone()
+        if not pkg:
+            raise ApiError(404, "الطرد غير موجود")
+        if next_status not in _PACKAGE_FLOW.get(pkg["status"], set()):
+            raise ApiError(422, f"انتقال غير مسموح من {pkg['status']} إلى {next_status}")
+        if next_status == "assigned":
+            if cap_id is None:
+                raise ApiError(422, "معرف الكابتن مطلوب للإسناد")
+            cap = conn.execute(
+                "SELECT id FROM captains WHERE id = ? AND is_active = 1 AND verification_status = 'approved'", (cap_id,)
+            ).fetchone()
+            if not cap:
+                raise ApiError(404, "الكابتن غير موجود أو غير معتمد")
+        refund = 0.0
+        pay_status = pkg["payment_status"]
+        if next_status == "cancelled" and pkg["payment_method"] == "wallet" and pay_status == "paid":
+            refund = float(pkg["delivery_fee"])
+            wallet_credit(conn, int(pkg["customer_id"]), refund, "refund",
+                          f"استرداد رسوم الطرد الملغي {pkg['tracking_number']}",
+                          f"Refund for cancelled package {pkg['tracking_number']}", str(pkg_id))
+            pay_status = "refunded"
+        if next_status == "delivered" and pkg["payment_method"] in ("cash_pickup", "cash_delivery"):
+            pay_status = "paid"
+        conn.execute(
+            "UPDATE delivery_packages SET status = ?, payment_status = ?, captain_id = COALESCE(?, captain_id), "
+            "delivered_at = ?, updated_at = ? WHERE id = ?",
+            (next_status, pay_status, cap_id,
+             utc_now_iso() if next_status == "delivered" else pkg["delivered_at"], utc_now_iso(), pkg_id),
+        )
+        updated = dict(conn.execute("SELECT * FROM delivery_packages WHERE id = ?", (pkg_id,)).fetchone())
+        log_audit(conn, int(admin["id"]), "package.status_updated", "delivery_package", pkg_id, {"status": next_status})
+        create_notification(conn, int(pkg["customer_id"]), "تحديث طردك", "Package update",
+                            f"حالة طردك {pkg['tracking_number']}: {next_status}",
+                            f"Your package {pkg['tracking_number']} is now {next_status}.",
+                            "package.updated", {"package_id": pkg_id, "status": next_status}, emit_sse=False)
+    BROKER.publish("package.updated", updated, user_ids=[int(pkg["customer_id"])], roles=["admin", "dispatcher"])
+    return ok(updated, "تم تحديث حالة الطرد")

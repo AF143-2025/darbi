@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 from typing import Any
 
-from ..config import ACTIVE_TRIP_STATUSES, ALLOWED_GATEWAYS, ALLOWED_PAYMENT_METHODS, CANCELLABLE_TRIP_STATUSES
+from ..config import ACTIVE_TRIP_STATUSES, ALLOWED_GATEWAYS, ALLOWED_PAYMENT_METHODS, CANCELLABLE_TRIP_STATUSES, is_production
 from ..db import get_setting, log_audit, write_tx
 from ..dispatch import find_nearby_captains
 from ..events import BROKER
@@ -18,12 +18,38 @@ from ..pricing import (
     calculate_taxi_fare,
     ensure_wallet,
     haversine_km,
+    extract_idempotency_key,
+    idempotency_claim,
+    idempotency_complete,
+    idempotency_release,
     validate_and_calc_coupon,
     wallet_credit,
     wallet_debit,
 )
-from ..security import parse_iso, utc_now, utc_now_iso
+from ..providers import online_payment_configured
+from ..security import normalize_iraqi_phone, parse_iso, utc_now, utc_now_iso
 from ..serializers import create_notification, format_trip, format_user_summary
+
+
+def _sandbox(conn: sqlite3.Connection) -> bool:
+    return (not is_production()) and get_setting(conn, "sandbox_otp_enabled", "1") == "1"
+
+
+def _require_iraq(lat: float, lng: float) -> None:
+    if not (29.0 <= lat <= 37.5 and 38.8 <= lng <= 48.6):
+        raise ApiError(422, "الموقع خارج منطقة خدمة داربي في العراق حالياً")
+
+
+def _require_online_payment(payment_method: str, conn: sqlite3.Connection) -> None:
+    if payment_method in ("zain_cash", "qi_card") and not online_payment_configured() and not _sandbox(conn):
+        raise ApiError(503, "الدفع الإلكتروني غير مفعّل بعد، يرجى اختيار النقد أو المحفظة", code="PAYMENT_PROVIDER_NOT_CONFIGURED")
+
+
+def _idem_key(body: dict[str, Any], headers: Any) -> str | None:
+    try:
+        return extract_idempotency_key(body, headers)
+    except ValueError as exc:
+        raise ApiError(422, "مفتاح Idempotency غير صالح") from exc
 
 
 def handle_get_profile(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
@@ -54,7 +80,11 @@ def handle_update_profile(conn: sqlite3.Connection, headers: Any, body: dict[str
         params.append(clean_name)
     if email is not None:
         clean_email = str(email).strip().lower()
-        if clean_email:
+        if not clean_email:
+            updates.append("email = NULL")
+        elif "@" not in clean_email or "." not in clean_email.rsplit("@", 1)[-1] or len(clean_email) > 254 or " " in clean_email:
+            raise ApiError(422, "صيغة البريد الإلكتروني غير صالحة")
+        else:
             dup = conn.execute("SELECT id FROM users WHERE LOWER(email) = ? AND id != ?", (clean_email, user["id"])).fetchone()
             if dup:
                 raise ApiError(422, "البريد الإلكتروني مستخدم مسبقاً")
@@ -229,6 +259,7 @@ def handle_estimate_fares(conn: sqlite3.Connection, headers: Any, body: dict[str
     p_lat, p_lng = validate_lat_lng(body.get("pickup_lat"), body.get("pickup_lng"), "الانطلاق")
     d_lat, d_lng = validate_lat_lng(body.get("dropoff_lat"), body.get("dropoff_lng"), "الوجهة")
 
+    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
     route_info = compute_route(conn, p_lat, p_lng, d_lat, d_lng)
     dist_km = max(0.5, float(route_info["distance_km"]))
     dur_mins = max(3, int(route_info["duration_min"]))
@@ -290,15 +321,19 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
     d_lat, d_lng = validate_lat_lng(body.get("dropoff_lat"), body.get("dropoff_lng"), "الوجهة")
     p_addr = str(body.get("pickup_address", "")).strip()
     d_addr = str(body.get("dropoff_address", "")).strip()
-    if not p_addr or not d_addr:
+    if not p_addr or not d_addr or len(p_addr) > 255 or len(d_addr) > 255:
         raise ApiError(422, "عنوان الانطلاق والوجهة مطلوبان")
+    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
 
     payment_method = str(body.get("payment_method", "cash"))
     if payment_method not in ALLOWED_PAYMENT_METHODS:
         raise ApiError(422, "طريقة الدفع غير مدعومة")
 
+    _require_online_payment(payment_method, conn)
     cat_id = parse_int(body.get("vehicle_category_id"), "فئة المركبة", 1)
-    idem_key = (body.get("idempotency_key") or headers.get("Idempotency-Key") or "").strip() or None
+    raw_idem = _idem_key(body, headers)
+    # Scope the globally-unique column per customer.
+    idem_key = f"{uid}:{raw_idem}" if raw_idem else None
 
     # Pre-check idempotent replay and compute route OUTSIDE write_tx so external maps I/O & cache writes never nest inside BEGIN IMMEDIATE
     if idem_key:
@@ -355,10 +390,17 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
 
         estimated_fare = max(0.0, fare["calculated_fare"] - discount)
 
-        if payment_method == "wallet":
-            w = ensure_wallet(conn, uid)
-            if float(w["balance"]) < estimated_fare:
+        wallet_hold = 0.0
+        if payment_method == "wallet" and estimated_fare > 0:
+            # Hold (debit) the estimate now so the balance cannot be spent
+            # elsewhere before settlement; difference is adjusted at payment.
+            hold_tx = wallet_debit(
+                conn, uid, estimated_fare, "trip_payment",
+                "حجز أجرة رحلة داربي", "DARBI trip fare hold", None,
+            )
+            if not hold_tx:
                 raise ApiError(400, "رصيد محفظتك غير كافٍ لإتمام طلب الرحلة، يرجى شحن المحفظة أو اختيار الدفع نقداً")
+            wallet_hold = estimated_fare
 
         now = utc_now_iso()
         trip_number = f"TRP-{utc_now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
@@ -371,9 +413,9 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
                 base_fare, base_fare_rate, per_km_rate, per_minute_rate, minimum_fare,
                 free_waiting_minutes, waiting_fee_per_min,
                 distance_fare, time_fare, waiting_fee, surge_multiplier,
-                coupon_code, discount_amount, estimated_fare, final_fare,
+                coupon_code, discount_amount, estimated_fare, final_fare, wallet_hold_amount,
                 commission_rate, currency, payment_method, payment_status, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, NULL, ?, ?, ?, 'pending', 'pending', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'pending', 'pending', ?, ?)
             """,
             (
                 trip_number, idem_key, uid, cat_id,
@@ -382,7 +424,7 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
                 fare["base_fare"], fare["base_fare"], fare["per_km_rate"], fare["per_minute_rate"], fare["minimum_fare"],
                 fare["free_waiting_minutes"], fare["waiting_fee_per_min"],
                 fare["distance_fare"], fare["time_fare"], fare["surge_multiplier"],
-                applied_coupon, discount, estimated_fare,
+                applied_coupon, discount, estimated_fare, wallet_hold,
                 comm_snapshot["commission_rate"], fare["currency"], payment_method, now, now,
             ),
         )
@@ -393,13 +435,29 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
         candidates = find_nearby_captains(conn, p_lat, p_lng, cat_id, radius_km=15.0, limit=10, dropoff_lat=d_lat, dropoff_lng=d_lng)
         candidate_cap_ids = [int(c["id"]) for c in candidates]
 
-    # Publish outside write lock to all matching captains (or role=captain if none nearby yet so newly online captains can poll/see)
+    # Auto-accept: nearest eligible captain who opted in is assigned atomically.
+    auto_cap = next((c for c in candidates if c.get("auto_accept")), None)
+    if auto_cap:
+        with write_tx(conn):
+            cur = conn.execute(
+                "UPDATE trips SET captain_id = ?, status = 'accepted', accepted_at = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'pending' AND captain_id IS NULL",
+                (int(auto_cap["id"]), utc_now_iso(), utc_now_iso(), trip_id),
+            )
+            if cur.rowcount == 1:
+                trip_payload = format_trip(conn, conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone())
+                create_notification(conn, int(auto_cap["user_id"]), "رحلة جديدة مقبولة تلقائياً",
+                                    "Auto-accepted trip", f"تم إسناد الرحلة {trip_payload['trip_number']} لك تلقائياً.",
+                                    "A trip was auto-assigned to you.", "trip.assigned", {"trip_id": trip_id}, emit_sse=False)
+                candidate_cap_ids = [int(auto_cap["id"])]
+
+    # Publish only to eligible nearby candidates -- never to every captain.
     BROKER.publish(
         "trip.created",
         trip_payload,
         user_ids=[uid],
         captain_ids=candidate_cap_ids,
-        roles=["captain", "admin"],
+        roles=["admin"],
     )
     return ok(trip_payload, "تم إرسال طلب الرحلة، جاري البحث عن أقرب كابتن", status=201)
 
@@ -439,20 +497,38 @@ def handle_customer_cancel_trip(conn: sqlite3.Connection, headers: Any, trip_id:
         if should_charge and cat:
             fee = float(cat["cancellation_fee"])
             if fee > 0 and trip["payment_method"] == "wallet":
-                wallet_debit(
-                    conn,
-                    uid,
-                    fee,
-                    "cancellation_fee",
+                # Refund the hold first, then collect the fee from it.
+                hold = float(trip["wallet_hold_amount"] or 0.0)
+                if hold > 0:
+                    wallet_credit(conn, uid, hold, "refund",
+                                  f"استرداد حجز أجرة الرحلة الملغاة {trip['trip_number']}",
+                                  f"Wallet hold refund for cancelled trip {trip['trip_number']}", str(trip_id))
+                tx_fee = wallet_debit(
+                    conn, uid, fee, "cancellation_fee",
                     f"رسوم إلغاء الرحلة {trip['trip_number']}",
                     f"Cancellation fee for trip {trip['trip_number']}",
                     str(trip_id),
                 )
+                if not tx_fee:
+                    fee = 0.0  # never record a fee that was not collected
+            elif trip["wallet_hold_amount"] and float(trip["wallet_hold_amount"]) > 0:
+                wallet_credit(conn, uid, float(trip["wallet_hold_amount"]), "refund",
+                              f"استرداد حجز أجرة الرحلة الملغاة {trip['trip_number']}",
+                              f"Wallet hold refund for cancelled trip {trip['trip_number']}", str(trip_id))
+        elif trip["wallet_hold_amount"] and float(trip["wallet_hold_amount"]) > 0:
+            wallet_credit(conn, uid, float(trip["wallet_hold_amount"]), "refund",
+                          f"استرداد حجز أجرة الرحلة الملغاة {trip['trip_number']}",
+                          f"Wallet hold refund for cancelled trip {trip['trip_number']}", str(trip_id))
+        if trip["coupon_code"]:
+            conn.execute(
+                "UPDATE coupons SET uses_count = MAX(0, uses_count - 1) WHERE UPPER(code) = UPPER(?)",
+                (trip["coupon_code"],),
+            )
 
         now = utc_now_iso()
         conn.execute(
             """
-            UPDATE trips SET status = 'cancelled', cancelled_by = 'customer',
+            UPDATE trips SET status = 'cancelled', cancelled_by = 'customer', wallet_hold_amount = 0,
                 cancellation_reason = ?, cancellation_fee_applied = ?, cancelled_at = ?, updated_at = ?
             WHERE id = ?
             """,
@@ -602,8 +678,8 @@ def handle_wallet_topup(conn: sqlite3.Connection, headers: Any, body: dict[str, 
     if gateway == "voucher" and len(str(body.get("voucher_code", "")).strip()) < 4:
         raise ApiError(422, "يرجى إدخال رمز كارت الشحن الصحيح")
 
-    if get_setting(conn, "sandbox_otp_enabled", "1") != "1":
-        raise ApiError(403, "يلزم تأكيد الدفع من بوابة الدفع في وضع الإنتاج")
+    if not _sandbox(conn):
+        raise ApiError(503, "يلزم تأكيد الدفع من بوابة الدفع في وضع الإنتاج", code="PAYMENT_PROVIDER_NOT_CONFIGURED")
 
     labels = {
         "zain_cash": ("شحن المحفظة عبر زين كاش", "Wallet top-up via Zain Cash"),
@@ -613,19 +689,31 @@ def handle_wallet_topup(conn: sqlite3.Connection, headers: Any, body: dict[str, 
     }
     desc_ar, desc_en = labels[gateway]
     points = int(amount // 1000)
-
-    with write_tx(conn):
-        txn = wallet_credit(conn, uid, amount, f"topup_{gateway}", desc_ar, desc_en, points_delta=points)
-        wallet = ensure_wallet(conn, uid)
+    idem = _idem_key(body, headers)
+    try:
+        replay = idempotency_claim(conn, uid, "wallet_topup", idem)
+    except ValueError as exc:
+        raise ApiError(409, "طلب شحن مكرر قيد المعالجة") from exc
+    if replay is not None:
+        return ok(replay, "تم شحن المحفظة بنجاح")
+    try:
+        with write_tx(conn):
+            txn = wallet_credit(conn, uid, amount, f"topup_{gateway}", desc_ar, desc_en, points_delta=points)
+            wallet = ensure_wallet(conn, uid)
+    except Exception:
+        idempotency_release(conn, uid, "wallet_topup", idem)
+        raise
 
     BROKER.publish("wallet.updated", {"user_id": uid, "balance": float(wallet["balance"]), "points": int(wallet["points"])}, user_ids=[uid])
-    return ok({
+    result = {
         "new_balance": float(wallet["balance"]),
         "balance": float(wallet["balance"]),
         "currency": wallet["currency"],
         "points": int(wallet["points"]),
         "transaction_number": txn["transaction_number"],
-    }, f"تم شحن المحفظة بنجاح بمبلغ {int(amount):,} د.ع")
+    }
+    idempotency_complete(conn, uid, "wallet_topup", idem, result)
+    return ok(result, f"تم شحن المحفظة بنجاح بمبلغ {int(amount):,} د.ع")
 
 
 def handle_apply_coupon(conn: sqlite3.Connection, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -651,7 +739,7 @@ def handle_customer_complaints(conn: sqlite3.Connection, headers: Any, method: s
     user = require_auth(conn, headers, "customer")
     uid = int(user["id"])
     if method == "GET":
-        rows = conn.execute("SELECT * FROM complaints WHERE user_id = ? ORDER BY id DESC", (uid,)).fetchall()
+        rows = conn.execute("SELECT * FROM complaints WHERE user_id = ? ORDER BY id DESC LIMIT 50", (uid,)).fetchall()
         return ok([dict(r) for r in rows])
 
     subject = str(body.get("subject", "")).strip()
@@ -681,7 +769,9 @@ def handle_customer_complaints(conn: sqlite3.Connection, headers: Any, method: s
 def handle_list_shops(conn: sqlite3.Connection, headers: Any, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
     require_auth(conn, headers, "customer")
     stype = (query.get("type") or ["food"])[0]
-    search = (query.get("search") or [""])[0].strip()
+    if stype not in ("food", "market"):
+        raise ApiError(422, "نوع المتجر يجب أن يكون food أو market")
+    search = (query.get("search") or [""])[0].strip()[:80]
     cat = (query.get("category") or [""])[0].strip()
 
     sql = "SELECT * FROM shops WHERE type = ? AND is_open = 1"
@@ -778,7 +868,28 @@ def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, A
         raise ApiError(422, "العنوان وعناصر الطلب مطلوبة")
     if payment_method not in ALLOWED_PAYMENT_METHODS:
         raise ApiError(422, "طريقة الدفع غير مدعومة")
+    _require_online_payment(payment_method, conn)
+    _require_iraq(d_lat, d_lng)
+    if len(items) > 50 or len(d_addr) > 255:
+        raise ApiError(422, "بيانات الطلب كبيرة جداً")
+    if normalize_iraqi_phone(phone) is None:
+        raise ApiError(422, "رقم هاتف التوصيل غير صحيح")
+    idem = _idem_key(body, headers)
+    try:
+        replay = idempotency_claim(conn, uid, "place_order", idem)
+    except ValueError as exc:
+        raise ApiError(409, "طلب مكرر قيد المعالجة") from exc
+    if replay is not None:
+        return ok(replay, "تم إنشاء الطلب بنجاح", status=201)
 
+    try:
+        return _place_order_tx(conn, uid, shop_id, d_lat, d_lng, d_addr, phone, payment_method, items, body, idem)
+    except Exception:
+        idempotency_release(conn, uid, "place_order", idem)
+        raise
+
+
+def _place_order_tx(conn, uid, shop_id, d_lat, d_lng, d_addr, phone, payment_method, items, body, idem):
     with write_tx(conn):
         shop = conn.execute("SELECT * FROM shops WHERE id = ? AND is_open = 1", (shop_id,)).fetchone()
         if not shop:
@@ -844,14 +955,16 @@ def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, A
                 (oid, pid, pname, up, qty, lt, notes, now),
             )
 
-    return ok({
+    result = {
         "order_id": oid,
         "order_number": order_num,
         "status": "pending",
         "total_amount": total,
         "currency": "IQD",
         "estimated_delivery_mins": int(shop["estimated_delivery_mins"]),
-    }, "تم إنشاء الطلب بنجاح", status=201)
+    }
+    idempotency_complete(conn, uid, "place_order", idem, result)
+    return ok(result, "تم إنشاء الطلب بنجاح", status=201)
 
 
 def handle_active_orders(conn: sqlite3.Connection, headers: Any) -> tuple[int, dict[str, Any]]:
@@ -933,6 +1046,8 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
         raise ApiError(422, "نوع الطرد غير صالح")
     if pay_method not in ("cash_pickup", "cash_delivery", "wallet", "zain_cash", "qi_card"):
         raise ApiError(422, "طريقة الدفع غير مدعومة")
+    _require_online_payment(pay_method, conn)
+    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
 
     sender_name = str(body.get("sender_name", "")).strip()
     sender_phone = str(body.get("sender_phone", "")).strip()
@@ -942,6 +1057,8 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
     d_addr = str(body.get("dropoff_address", "")).strip()
     if not all([sender_name, sender_phone, p_addr, rec_name, rec_phone, d_addr]):
         raise ApiError(422, "يرجى إكمال بيانات المرسل والمستلم والعناوين")
+    if normalize_iraqi_phone(sender_phone) is None or normalize_iraqi_phone(rec_phone) is None:
+        raise ApiError(422, "أرقام هواتف المرسل والمستلم يجب أن تكون عراقية صحيحة")
 
     is_fragile = bool(body.get("is_fragile", False))
     weight_kg = parse_positive_float(body.get("weight_kg", 1.0), "الوزن", 0.1, 500.0)
@@ -992,3 +1109,49 @@ def handle_track_package(conn: sqlite3.Connection, headers: Any, pkg_id: int) ->
     if not pkg:
         raise ApiError(404, "الطرد غير موجود")
     return ok(dict(pkg))
+
+
+def handle_cancel_order(conn: sqlite3.Connection, headers: Any, order_id: int) -> tuple[int, dict[str, Any]]:
+    user = require_auth(conn, headers, "customer")
+    uid = int(user["id"])
+    with write_tx(conn):
+        order = conn.execute("SELECT * FROM orders WHERE id = ? AND customer_id = ?", (order_id, uid)).fetchone()
+        if not order:
+            raise ApiError(404, "الطلب غير موجود")
+        if order["status"] not in ("pending", "confirmed"):
+            raise ApiError(400, "لا يمكن إلغاء الطلب بعد بدء التحضير، تواصل مع الدعم")
+        refund = 0.0
+        if order["payment_method"] == "wallet" and order["payment_status"] == "paid":
+            refund = float(order["total_amount"])
+            wallet_credit(conn, uid, refund, "refund",
+                          f"استرداد قيمة الطلب الملغي {order['order_number']}",
+                          f"Refund for cancelled order {order['order_number']}", str(order_id))
+        conn.execute(
+            "UPDATE orders SET status = 'cancelled', payment_status = ?, updated_at = ? WHERE id = ?",
+            ("refunded" if refund else order["payment_status"], utc_now_iso(), order_id),
+        )
+    return ok({"order_id": order_id, "status": "cancelled", "refund_amount": refund, "currency": "IQD"},
+              "تم إلغاء الطلب بنجاح")
+
+
+def handle_cancel_package(conn: sqlite3.Connection, headers: Any, pkg_id: int) -> tuple[int, dict[str, Any]]:
+    user = require_auth(conn, headers, "customer")
+    uid = int(user["id"])
+    with write_tx(conn):
+        pkg = conn.execute("SELECT * FROM delivery_packages WHERE id = ? AND customer_id = ?", (pkg_id, uid)).fetchone()
+        if not pkg:
+            raise ApiError(404, "الطرد غير موجود")
+        if pkg["status"] != "pending":
+            raise ApiError(400, "لا يمكن إلغاء الطرد بعد إسناده أو استلامه، تواصل مع الدعم")
+        refund = 0.0
+        if pkg["payment_method"] == "wallet" and pkg["payment_status"] == "paid":
+            refund = float(pkg["delivery_fee"])
+            wallet_credit(conn, uid, refund, "refund",
+                          f"استرداد رسوم الطرد الملغي {pkg['tracking_number']}",
+                          f"Refund for cancelled package {pkg['tracking_number']}", str(pkg_id))
+        conn.execute(
+            "UPDATE delivery_packages SET status = 'cancelled', payment_status = ?, updated_at = ? WHERE id = ?",
+            ("refunded" if refund else pkg["payment_status"], utc_now_iso(), pkg_id),
+        )
+    return ok({"package_id": pkg_id, "status": "cancelled", "refund_amount": refund, "currency": "IQD"},
+              "تم إلغاء طلب التوصيل بنجاح")

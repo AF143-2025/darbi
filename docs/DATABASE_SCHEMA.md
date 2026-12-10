@@ -1,6 +1,6 @@
 # مخطط قاعدة البيانات الموحدة (Database Schema) | مشروع DARBI
 
-قاعدة بيانات موحدة تدعم **SQLite (WAL Mode)** للتشغيل المباشر في `D:\DARBI\darbi_server\darbi.db` ومتوافقة مع **PostgreSQL / MySQL** عبر `D:\DARBI\darbi_backend\database\migrations\`.
+قاعدة بيانات موحدة تدعم **SQLite (WAL Mode)** للتشغيل المباشر في `darbi_server/darbi.db` ومتوافقة مع **PostgreSQL / MySQL** عبر `darbi_backend/database\migrations\`.
 
 ---
 

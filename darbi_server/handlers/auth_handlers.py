@@ -6,11 +6,12 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
-from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS
+from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS, is_production
 from ..db import get_setting, log_audit, write_tx
 from ..events import BROKER, TICKET_MANAGER
 from ..http_utils import ApiError, extract_bearer_token, ok, parse_int, require_auth, validate_document_url
 from ..pricing import ensure_wallet
+from ..providers import ProviderDeliveryError, ProviderNotConfigured, otp_provider_configured, send_otp
 from ..security import (
     RATE_LIMITER,
     consume_registration_grant,
@@ -30,6 +31,11 @@ from ..security import (
 from ..serializers import create_notification, format_captain, format_user_summary
 
 
+def sandbox_enabled(conn: sqlite3.Connection) -> bool:
+    """Sandbox OTP/demo access can never be enabled in production."""
+    return (not is_production()) and get_setting(conn, "sandbox_otp_enabled", "1") == "1"
+
+
 def handle_health(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
     conn.execute("SELECT 1").fetchone()
     return ok({"status": "healthy", "timestamp": utc_now_iso()}, "DARBI Central Server OK")
@@ -45,7 +51,7 @@ def handle_public_config(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]
         "captain_commission_rate": float(get_setting(conn, "captain_commission_rate", "15")),
         "free_waiting_minutes": int(float(get_setting(conn, "free_waiting_minutes", "5"))),
         "waiting_fee_per_min": float(get_setting(conn, "waiting_fee_per_min", "250")),
-        "sandbox_otp_enabled": get_setting(conn, "sandbox_otp_enabled", "1") == "1",
+        "sandbox_otp_enabled": sandbox_enabled(conn),
         "trip_search_timeout_seconds": int(float(get_setting(conn, "trip_search_timeout_seconds", "90"))),
         "trip_statuses": [
             "pending", "accepted", "arriving", "arrived", "waiting",
@@ -61,53 +67,79 @@ def _request_otp_for_role(conn: sqlite3.Connection, body: dict[str, Any], role: 
     if not phone:
         raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح مثل 07701234567 أو 07801234567")
 
-    cutoff = (utc_now() - timedelta(seconds=OTP_RATE_LIMIT_WINDOW_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    recent = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM otp_codes WHERE phone = ? AND role = ? AND created_at >= ?",
-        (phone, role, cutoff),
-    ).fetchone()["cnt"]
-    if recent >= OTP_RATE_LIMIT_MAX:
-        raise ApiError(429, "تم تجاوز الحد المسموح لطلبات رمز التحقق، يرجى الانتظار")
+    sandbox = sandbox_enabled(conn)
+    if not sandbox and not otp_provider_configured():
+        raise ApiError(
+            503,
+            "خدمة إرسال رمز التحقق غير مهيأة بعد، يرجى التواصل مع الدعم",
+            code="OTP_PROVIDER_NOT_CONFIGURED",
+        )
 
     otp = generate_otp_code()
     now = utc_now()
     expires = (now + timedelta(seconds=OTP_TTL_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = (now - timedelta(seconds=OTP_RATE_LIMIT_WINDOW_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with write_tx(conn):
+        recent = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM otp_codes WHERE phone = ? AND role = ? AND created_at >= ?",
+            (phone, role, cutoff),
+        ).fetchone()["cnt"]
+        if recent >= OTP_RATE_LIMIT_MAX:
+            raise ApiError(429, "تم تجاوز الحد المسموح لطلبات رمز التحقق، يرجى الانتظار", code="RATE_LIMITED")
+        # A new code invalidates every earlier unverified code for this role.
+        conn.execute(
+            "UPDATE otp_codes SET verified_at = ? WHERE phone = ? AND role = ? AND verified_at IS NULL",
+            (now.strftime("%Y-%m-%dT%H:%M:%SZ"), phone, role),
+        )
         conn.execute(
             "INSERT INTO otp_codes (phone, role, code_hash, attempts, expires_at, created_at) VALUES (?, ?, ?, 0, ?, ?)",
             (phone, role, hash_otp(phone, role, otp), expires, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
         )
 
+    if not sandbox:
+        try:
+            send_otp(phone, otp, role, OTP_TTL_SECONDS)
+        except (ProviderNotConfigured, ProviderDeliveryError) as exc:
+            raise ApiError(503, "تعذر إرسال رمز التحقق حالياً، يرجى المحاولة لاحقاً", code="OTP_DELIVERY_FAILED") from exc
+
     data: dict[str, Any] = {"phone": phone, "expires_in_seconds": OTP_TTL_SECONDS}
-    if get_setting(conn, "sandbox_otp_enabled", "1") == "1":
+    if sandbox:
         data["demo_otp"] = otp
     return ok(data, "تم إرسال رمز التحقق بنجاح إلى هاتفك")
-
 
 def _verify_otp_row(conn: sqlite3.Connection, phone: str, otp: str, role: str) -> None:
     if not otp or len(otp) != 4 or not otp.isdigit():
         raise ApiError(422, "رمز التحقق يجب أن يتكون من 4 أرقام")
 
-    row = conn.execute(
-        "SELECT * FROM otp_codes WHERE phone = ? AND role = ? AND verified_at IS NULL ORDER BY id DESC LIMIT 1",
-        (phone, role),
-    ).fetchone()
-    if not row:
-        raise ApiError(400, "لا يوجد رمز تحقق صالح، يرجى طلب رمز جديد")
-    exp = parse_iso(row["expires_at"])
-    if exp and utc_now() > exp:
-        raise ApiError(400, "رمز التحقق منتهي الصلاحية، يرجى طلب رمز جديد")
-    if int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
-        raise ApiError(429, "تم استنفاد محاولات التحقق، يرجى طلب رمز جديد")
-
-    if not verify_otp_hash(phone, role, otp, row["code_hash"]):
-        with write_tx(conn):
-            conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
-        raise ApiError(400, "رمز التحقق غير صحيح، يرجى المحاولة مرة أخرى")
-
+    # BEGIN IMMEDIATE makes attempt counting and single-use consumption atomic,
+    # so parallel guesses cannot exceed the attempt budget or replay a code.
+    error: ApiError | None = None
     with write_tx(conn):
-        conn.execute("UPDATE otp_codes SET verified_at = ? WHERE id = ?", (utc_now_iso(), row["id"]))
-
+        row = conn.execute(
+            "SELECT * FROM otp_codes WHERE phone = ? AND role = ? AND verified_at IS NULL ORDER BY id DESC LIMIT 1",
+            (phone, role),
+        ).fetchone()
+        if not row:
+            error = ApiError(400, "لا يوجد رمز تحقق صالح، يرجى طلب رمز جديد")
+        else:
+            exp = parse_iso(row["expires_at"])
+            if exp and utc_now() > exp:
+                error = ApiError(400, "رمز التحقق منتهي الصلاحية، يرجى طلب رمز جديد")
+            elif int(row["attempts"]) >= OTP_MAX_ATTEMPTS:
+                error = ApiError(429, "تم استنفاد محاولات التحقق، يرجى طلب رمز جديد", code="RATE_LIMITED")
+            elif not verify_otp_hash(phone, role, otp, row["code_hash"]):
+                # Commit the failed attempt (raising inside write_tx would roll it back).
+                conn.execute("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
+                error = ApiError(400, "رمز التحقق غير صحيح، يرجى المحاولة مرة أخرى")
+            else:
+                cur = conn.execute(
+                    "UPDATE otp_codes SET verified_at = ? WHERE id = ? AND verified_at IS NULL",
+                    (utc_now_iso(), row["id"]),
+                )
+                if cur.rowcount != 1:
+                    error = ApiError(400, "رمز التحقق مستخدم مسبقاً، يرجى طلب رمز جديد")
+    if error is not None:
+        raise error
 
 def handle_customer_request_otp(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return _request_otp_for_role(conn, body, "customer")
@@ -214,7 +246,7 @@ def handle_captain_verify_otp(conn: sqlite3.Connection, body: dict[str, Any]) ->
 def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     name = str(body.get("name", "")).strip()
     phone = normalize_iraqi_phone(str(body.get("phone", "")))
-    if len(name) < 2:
+    if len(name) < 2 or len(name) > 100:
         raise ApiError(422, "يرجى إدخال اسم الكابتن الكامل")
     if not phone:
         raise ApiError(422, "يرجى إدخال رقم هاتف عراقي صحيح")
@@ -272,6 +304,12 @@ def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> t
                 url = validate_document_url(v)
                 doc_items.append((k, url))
 
+    required_docs = {"national_id", "driver_license", "vehicle_registration", "profile_photo"}
+    if not required_docs.issubset({dtype for dtype, _ in doc_items}):
+        raise ApiError(422, "يرجى إرفاق وثائق التوثيق الأربعة المطلوبة: الهوية، الإجازة، السنوية، والصورة الشخصية")
+    if not str(body.get("national_id_number") or "").strip() or not str(body.get("license_number") or "").strip():
+        raise ApiError(422, "رقم الهوية الوطنية ورقم إجازة السوق مطلوبان")
+
     # Verify phone proof (OTP or unused single-use registration_token) before creating account
     if otp_code:
         _verify_otp_row(conn, phone, otp_code, "captain")
@@ -300,11 +338,12 @@ def handle_captain_register(conn: sqlite3.Connection, body: dict[str, Any]) -> t
         cur_c = conn.execute(
             """
             INSERT INTO captains (
-                user_id, city_id, national_id_number, license_number, is_active, is_online,
+                user_id, city_id, national_id_number, license_number, gender, is_active, is_online,
                 verification_status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 1, 0, 'pending', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, 1, 0, 'pending', ?, ?)
             """,
-            (user_id, city_id, body.get("national_id_number"), body.get("license_number"), now, now),
+            (user_id, city_id, str(body.get("national_id_number")).strip(), str(body.get("license_number")).strip(),
+             body.get("gender") if body.get("gender") in ("female", "male") else None, now, now),
         )
         cap_id = int(cur_c.lastrowid)
 
@@ -408,7 +447,7 @@ def handle_issue_sse_ticket(conn: sqlite3.Connection, headers: Any) -> tuple[int
 
 
 def handle_admin_demo_login(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
-    if get_setting(conn, "sandbox_otp_enabled", "1") != "1":
+    if not sandbox_enabled(conn):
         raise ApiError(403, "تسجيل الدخول التجريبي معطّل في وضع الإنتاج", code="SANDBOX_DISABLED")
 
     user = conn.execute(

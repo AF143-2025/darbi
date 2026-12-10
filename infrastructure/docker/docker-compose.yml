@@ -1,13 +1,41 @@
-# Target Enterprise Stack Template (PostgreSQL 16 + Redis 7 + FastAPI/DARBI API + Worker)
+# DARBI current runtime: Python stdlib server + SQLite on a persistent volume.
+# PostgreSQL/Redis are NOT used by the current server; they are kept behind
+# the "target" profile for the future migration only.
 services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+    container_name: darbi-api
+    restart: unless-stopped
+    environment:
+      # Empty secrets are allowed here so `docker compose config` validates;
+      # the server itself refuses to start in production without strong secrets.
+      DARBI_ENV: ${DARBI_ENV:-production}
+      DARBI_DB_PATH: /app/data/darbi.db
+      DARBI_ADMIN_PASSWORD: ${DARBI_ADMIN_PASSWORD:-}
+      DARBI_OTP_PEPPER: ${DARBI_OTP_PEPPER:-}
+      DARBI_OTP_WEBHOOK_URL: ${DARBI_OTP_WEBHOOK_URL:-}
+      DARBI_OTP_WEBHOOK_SECRET: ${DARBI_OTP_WEBHOOK_SECRET:-}
+      DARBI_PUSH_WEBHOOK_URL: ${DARBI_PUSH_WEBHOOK_URL:-}
+      DARBI_PUSH_WEBHOOK_SECRET: ${DARBI_PUSH_WEBHOOK_SECRET:-}
+      DARBI_PAYMENT_WEBHOOK_URL: ${DARBI_PAYMENT_WEBHOOK_URL:-}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      DARBI_CORS_ORIGINS: ${DARBI_CORS_ORIGINS:-}
+      DARBI_TRUST_PROXY: ${DARBI_TRUST_PROXY:-0}
+    ports:
+      - "127.0.0.1:8085:8085"
+    volumes:
+      - sqlite_data:/app/data
+      - backups_data:/app/backups
   postgres:
+    profiles: ["target"]
     image: postgres:16-alpine
-    container_name: darbi-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-darbi}
       POSTGRES_USER: ${POSTGRES_USER:-darbi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -15,10 +43,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
   redis:
+    profiles: ["target"]
     image: redis:7-alpine
-    container_name: darbi-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -28,35 +55,8 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-
-  api:
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-    container_name: darbi-api
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    environment:
-      DARBI_ENV: ${DARBI_ENV:-staging}
-      DARBI_OTP_PEPPER: ${DARBI_OTP_PEPPER:?set-strong-pepper}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-darbi}:${POSTGRES_PASSWORD:-change_me_in_prod}@postgres:5432/${POSTGRES_DB:-darbi}
-      REDIS_URL: redis://redis:6379/0
-      DARBI_DB_PATH: /app/data/darbi.db
-      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
-    ports:
-      - "8085:8085"
-    volumes:
-      - sqlite_data:/app/data
-      - backups_data:/app/backups
-    # Target Phase 5 ASGI override:
-    # command: ["uvicorn", "darbi_api.app.main:app", "--host", "0.0.0.0", "--port", "8085", "--workers", "2"]
-
 volumes:
-  pg_data:
-  redis_data:
   sqlite_data:
   backups_data:
+  pg_data:
+  redis_data:

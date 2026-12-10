@@ -22,10 +22,14 @@ from ..pricing import (
     calculate_taxi_fare,
     ensure_wallet,
     haversine_km,
+    extract_idempotency_key,
+    idempotency_claim,
+    idempotency_complete,
+    idempotency_release,
     wallet_credit,
     wallet_debit,
 )
-from ..security import parse_iso, utc_now, utc_now_iso
+from ..security import normalize_iraqi_phone, parse_iso, utc_now, utc_now_iso
 from ..serializers import create_notification, format_captain, format_trip
 
 
@@ -102,8 +106,12 @@ def handle_captain_documents(conn: sqlite3.Connection, headers: Any, body: dict[
                 """,
                 (cap_id, dtype, furl, now, now),
             )
-        if cap["verification_status"] == "rejected":
-            conn.execute("UPDATE captains SET verification_status = 'pending', rejection_reason = NULL, updated_at = ? WHERE id = ?", (now, cap_id))
+        if cap["verification_status"] in ("rejected", "approved"):
+            # Replacing a reviewed document requires re-review before working.
+            conn.execute(
+                "UPDATE captains SET verification_status = 'pending', rejection_reason = NULL, is_online = 0, updated_at = ? WHERE id = ?",
+                (now, cap_id),
+            )
         cap_row = conn.execute("SELECT * FROM captains WHERE id = ?", (cap_id,)).fetchone()
         cap_payload = format_captain(conn, cap_row)
 
@@ -130,9 +138,22 @@ def _get_pending_for_captain(conn: sqlite3.Connection, cap: dict[str, Any]) -> l
         (veh["vehicle_category_id"],),
     ).fetchall()
 
+    if cap_id in get_busy_captain_ids(conn):
+        return []
+    loc_dt = parse_iso(cap["last_location_at"])
+    if not loc_dt or loc_dt < utc_now() - timedelta(minutes=5):
+        return []
+    cat_code_row = conn.execute("SELECT code FROM vehicle_categories WHERE id = ?", (veh["vehicle_category_id"],)).fetchone()
+    if cat_code_row and cat_code_row["code"] == "women" and cap.get("gender") != "female":
+        return []
     results = []
     for r in rows:
         if cap_id in parse_rejected_ids(r["rejected_captain_ids"]):
+            continue
+        if cap["current_lat"] is None or haversine_km(
+            float(cap["current_lat"]), float(cap["current_lng"]),
+            float(r["pickup_lat"]), float(r["pickup_lng"]),
+        ) > 15.0:
             continue
         if (
             cap["destination_mode_enabled"]
@@ -145,7 +166,7 @@ def _get_pending_for_captain(conn: sqlite3.Connection, cap: dict[str, Any]) -> l
             d_pick = haversine_km(float(r["pickup_lat"]), float(r["pickup_lng"]), dest_lat, dest_lng)
             if d_drop > 6.0 and d_drop >= d_pick:
                 continue
-        results.append(format_trip(conn, r))
+        results.append(format_trip(conn, r, hide_customer_contact=True))
     return results
 
 
@@ -154,7 +175,7 @@ def handle_captain_dashboard(conn: sqlite3.Connection, headers: Any) -> tuple[in
     cap = require_captain(conn, user, require_approved=False)
     cap_id = int(cap["id"])
 
-    today_prefix = utc_now().strftime("%Y-%m-%d")
+    today_prefix = (utc_now() + timedelta(hours=3)).strftime("%Y-%m-%d")  # Asia/Baghdad
     stats = conn.execute(
         """
         SELECT
@@ -227,6 +248,8 @@ def handle_captain_status(conn: sqlite3.Connection, headers: Any, body: dict[str
         elif cap["current_lat"] is None or cap["current_lng"] is None:
             raise ApiError(422, "يرجى تفعيل صلاحية الموقع GPS قبل الاتصال بالشبكة", code="GPS_REQUIRED")
 
+    if not is_online and cap_id in get_busy_captain_ids(conn):
+        raise ApiError(409, "لا يمكن الخروج من الشبكة أثناء رحلة نشطة")
     now_dt = utc_now()
     now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     total_online_secs = int(cap["total_online_seconds"] or 0)
@@ -305,6 +328,13 @@ def handle_captain_location_update(conn: sqlite3.Connection, headers: Any, body:
     cap_id = int(cap["id"])
     lat, lng = validate_lat_lng(body.get("lat"), body.get("lng"), "الموقع")
     heading = parse_positive_float(body.get("heading", 0.0), "الاتجاه", 0.0, 360.0)
+    if cap["current_lat"] is not None and cap["last_location_at"]:
+        last_dt = parse_iso(cap["last_location_at"])
+        if last_dt:
+            elapsed = (utc_now() - last_dt).total_seconds()
+            jump = haversine_km(float(cap["current_lat"]), float(cap["current_lng"]), lat, lng)
+            if 0 <= elapsed < 60 and jump > 5.0:
+                raise ApiError(422, "قفزة موقع غير واقعية، يرجى التحقق من GPS")
     now = utc_now_iso()
 
     with write_tx(conn):
@@ -360,6 +390,20 @@ def handle_captain_accept_trip(conn: sqlite3.Connection, headers: Any, trip_id: 
     with write_tx(conn):
         if cap_id in get_busy_captain_ids(conn):
             raise ApiError(409, "لديك رحلة نشطة بالفعل، لا يمكنك قبول رحلة أخرى")
+        trip_pre = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
+        if not trip_pre or trip_pre["status"] != "pending":
+            raise ApiError(409, "الرحلة لم تعد متاحة أو تم قبولها من كابتن آخر")
+        if cap_id in parse_rejected_ids(trip_pre["rejected_captain_ids"]):
+            raise ApiError(403, "لقد رفضت هذه الرحلة مسبقاً")
+        loc_dt = parse_iso(cap["last_location_at"])
+        if not loc_dt or loc_dt < utc_now() - timedelta(minutes=5) or cap["current_lat"] is None:
+            raise ApiError(422, "موقع GPS غير محدث، يرجى تحديث الموقع قبل قبول الرحلة", code="GPS_STALE")
+        if haversine_km(float(cap["current_lat"]), float(cap["current_lng"]),
+                        float(trip_pre["pickup_lat"]), float(trip_pre["pickup_lng"])) > 15.0:
+            raise ApiError(422, "الرحلة خارج نطاق التوزيع الحالي")
+        cat_row = conn.execute("SELECT code FROM vehicle_categories WHERE id = ?", (trip_pre["vehicle_category_id"],)).fetchone()
+        if cat_row and cat_row["code"] == "women" and cap.get("gender") != "female":
+            raise ApiError(403, "هذه الفئة مخصصة للكابتنات السيدات")
 
         now = utc_now_iso()
         cur = conn.execute(
@@ -442,6 +486,13 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
             raise ApiError(404, "الرحلة غير موجودة أو غير مسندة لك")
 
         cur_status = trip["status"]
+        if next_status in ("arrived", "in_progress"):
+            eff_lat = lat if lat is not None else cap["current_lat"]
+            eff_lng = lng if lng is not None else cap["current_lng"]
+            if eff_lat is not None and eff_lng is not None and haversine_km(
+                float(eff_lat), float(eff_lng), float(trip["pickup_lat"]), float(trip["pickup_lng"])
+            ) > 1.5:
+                raise ApiError(422, "يجب أن تكون قرب نقطة الانطلاق لتأكيد الوصول أو بدء الرحلة")
         if next_status not in ALLOWED_TRIP_TRANSITIONS.get(cur_status, set()):
             raise ApiError(422, f"انتقال غير مسموح من {cur_status} إلى {next_status}")
 
@@ -462,8 +513,9 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
         elif next_status == "in_progress":
             sets.append("started_at = ?")
             params.append(now_iso)
-            if trip["waiting_started_at"]:
-                ws = parse_iso(trip["waiting_started_at"])
+            wait_start_raw = trip["waiting_started_at"] or trip["arrived_at"]
+            if wait_start_raw:
+                ws = parse_iso(wait_start_raw)
                 if ws:
                     wait_mins = max(0, int((now_dt - ws).total_seconds() // 60))
                     sets.append("waiting_minutes = ?")
@@ -475,7 +527,9 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
                 st = parse_iso(trip["started_at"])
                 if st:
                     elapsed = int((now_dt - st).total_seconds() // 60)
-                    actual_mins = max(elapsed, int(trip["estimated_duration_mins"])) if elapsed < 1 else elapsed
+                    actual_mins = max(elapsed, int(trip["estimated_duration_mins"])) if elapsed < 1 else min(
+                        elapsed, int(trip["estimated_duration_mins"]) * 2 + 30
+                    )
 
             wait_mins = int(trip["waiting_minutes"] or 0)
             has_snapshot = trip["base_fare_rate"] is not None
@@ -530,46 +584,61 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
             cust_id = int(trip["customer_id"])
             cap_uid = int(user["id"])
 
+            hold = float(trip["wallet_hold_amount"] or 0.0)
             if trip["payment_method"] == "wallet":
-                tx_cust = wallet_debit(
-                    conn, cust_id, final_fare, "trip_payment",
-                    f"دفع أجرة الرحلة {trip['trip_number']}",
-                    f"Trip payment {trip['trip_number']}",
-                    str(trip_id),
-                )
-                if not tx_cust:
+                # Estimate was held at booking; settle only the difference.
+                diff = round(final_fare - hold, 2)
+                settled = True
+                if diff > 0:
+                    tx_cust = wallet_debit(
+                        conn, cust_id, diff, "trip_payment",
+                        f"فرق أجرة الرحلة {trip['trip_number']}",
+                        f"Trip fare difference {trip['trip_number']}", str(trip_id),
+                    )
+                    if not tx_cust:
+                        settled = False
+                    else:
+                        wallet_events.append((cust_id, float(tx_cust["balance_after"])))
+                elif diff < 0:
+                    tx_ref = wallet_credit(
+                        conn, cust_id, -diff, "refund",
+                        f"استرداد فرق حجز أجرة الرحلة {trip['trip_number']}",
+                        f"Trip hold refund {trip['trip_number']}", str(trip_id),
+                    )
+                    wallet_events.append((cust_id, float(tx_ref["balance_after"])))
+                if not settled:
                     if not body.get("fallback_cash"):
                         raise ApiError(400, "رصيد محفظة الزبون غير كافٍ لإتمام التحصيل")
+                    # Refund the hold and collect the full fare in cash instead.
+                    if hold > 0:
+                        wallet_credit(conn, cust_id, hold, "refund",
+                                      f"استرداد حجز أجرة الرحلة {trip['trip_number']}",
+                                      f"Trip hold refund {trip['trip_number']}", str(trip_id))
                     sets.append("payment_method = 'cash'")
                     if comm_amt > 0:
                         tx_cap = wallet_debit(
                             conn, cap_uid, comm_amt, "commission_deduction",
                             f"عمولة المنصة ({trip['commission_rate']}%) للرحلة النقدية {trip['trip_number']}",
                             f"Platform commission ({trip['commission_rate']}%) for cash trip {trip['trip_number']}",
-                            str(trip_id),
-                            allow_negative=True,
+                            str(trip_id), allow_negative=True,
                         )
                         wallet_events.append((cap_uid, float(tx_cap["balance_after"])))
-                else:
-                    wallet_events.append((cust_id, float(tx_cust["balance_after"])))
-                    if cap_net > 0:
-                        tx_cap = wallet_credit(
-                            conn, cap_uid, cap_net, "captain_earning",
-                            f"صافي أرباح الرحلة {trip['trip_number']}",
-                            f"Net earning for trip {trip['trip_number']}",
-                            str(trip_id),
-                        )
-                        wallet_events.append((cap_uid, float(tx_cap["balance_after"])))
+                elif cap_net > 0:
+                    tx_cap = wallet_credit(
+                        conn, cap_uid, cap_net, "captain_earning",
+                        f"صافي أرباح الرحلة {trip['trip_number']}",
+                        f"Net earning for trip {trip['trip_number']}", str(trip_id),
+                    )
+                    wallet_events.append((cap_uid, float(tx_cap["balance_after"])))
             elif comm_amt > 0:
                 tx_cap = wallet_debit(
                     conn, cap_uid, comm_amt, "commission_deduction",
                     f"عمولة المنصة ({trip['commission_rate']}%) للرحلة {trip['trip_number']}",
                     f"Platform commission ({trip['commission_rate']}%) for cash trip {trip['trip_number']}",
-                    str(trip_id),
-                    allow_negative=True,
+                    str(trip_id), allow_negative=True,
                 )
                 wallet_events.append((cap_uid, float(tx_cap["balance_after"])))
-
+            sets.append("wallet_hold_amount = 0")
             sets.extend(["payment_confirmed_at = ?", "payment_status = 'paid'"])
             params.append(now_iso)
             conn.execute(
@@ -582,8 +651,32 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
             reason = str(body.get("cancellation_reason") or "").strip()
             if not reason:
                 raise ApiError(422, "سبب الإلغاء مطلوب")
-            sets.extend(["cancelled_at = ?", "cancelled_by = 'captain'", "cancellation_reason = ?"])
-            params.extend([now_iso, reason[:255]])
+            if cur_status in ("accepted", "arriving"):
+                # Requeue for another captain instead of killing the trip.
+                from ..dispatch import parse_rejected_ids as _rej
+                rejected = _rej(trip["rejected_captain_ids"])
+                if cap_id not in rejected:
+                    rejected.append(cap_id)
+                sets = ["status = 'pending'", "updated_at = ?", "captain_id = NULL",
+                        "accepted_at = NULL", "arriving_at = NULL", "rejected_captain_ids = ?"]
+                params = [now_iso, json.dumps(rejected)]
+                create_notification(
+                    conn, int(trip["customer_id"]), "جاري البحث عن كابتن آخر",
+                    "Finding another captain", "اعتذر الكابتن، ونبحث لك عن كابتن بديل الآن.",
+                    "Your captain cancelled; finding a replacement.", "trip.requeued",
+                    {"trip_id": trip_id}, emit_sse=False,
+                )
+            else:
+                sets.extend(["cancelled_at = ?", "cancelled_by = 'captain'", "cancellation_reason = ?"])
+                params.extend([now_iso, reason[:255]])
+                if trip["wallet_hold_amount"] and float(trip["wallet_hold_amount"]) > 0:
+                    wallet_credit(conn, int(trip["customer_id"]), float(trip["wallet_hold_amount"]), "refund",
+                                  f"استرداد حجز أجرة الرحلة {trip['trip_number']}",
+                                  f"Trip hold refund {trip['trip_number']}", str(trip_id))
+                    sets.append("wallet_hold_amount = 0")
+                if trip["coupon_code"]:
+                    conn.execute("UPDATE coupons SET uses_count = MAX(0, uses_count - 1) WHERE UPPER(code) = UPPER(?)",
+                                 (trip["coupon_code"],))
 
         params.append(trip_id)
         conn.execute(f"UPDATE trips SET {', '.join(sets)} WHERE id = ?", params)
@@ -592,12 +685,14 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
             conn.execute(
                 """
                 INSERT OR IGNORE INTO reviews (user_id, reviewable_type, reviewable_id, rating, comment, created_at)
-                VALUES (?, 'customer', ?, ?, NULL, ?)
+                VALUES (?, 'customer_trip', ?, ?, NULL, ?)
                 """,
-                (user["id"], trip["customer_id"], passenger_rating, now_iso),
+                (user["id"], trip_id, passenger_rating, now_iso),
             )
             avg_c = conn.execute(
-                "SELECT AVG(rating) AS avg_r FROM reviews WHERE reviewable_type = 'customer' AND reviewable_id = ?",
+                """SELECT AVG(r.rating) AS avg_r FROM reviews r
+                   JOIN trips t ON t.id = r.reviewable_id AND r.reviewable_type = 'customer_trip'
+                   WHERE t.customer_id = ?""",
                 (trip["customer_id"],),
             ).fetchone()
             if avg_c and avg_c["avg_r"] is not None:
@@ -674,13 +769,35 @@ def handle_captain_request_payout(conn: sqlite3.Connection, headers: Any, body: 
     account = str(body.get("account_number", "")).strip()
     if gateway not in ALLOWED_PAYOUT_GATEWAYS:
         raise ApiError(422, "وسيلة السحب غير صالحة (zain_cash, qi_card, bank_transfer)")
-    if len(account) < 5:
-        raise ApiError(422, "يرجى إدخال رقم المحفظة أو الحساب الصحيح")
+    if gateway == "zain_cash" and normalize_iraqi_phone(account) is None:
+        raise ApiError(422, "رقم محفظة زين كاش يجب أن يكون رقم هاتف عراقياً صحيحاً")
+    if gateway == "qi_card" and not (account.replace(" ", "").isdigit() and 10 <= len(account.replace(" ", "")) <= 19):
+        raise ApiError(422, "رقم بطاقة كي كارد غير صحيح")
+    if gateway == "bank_transfer" and len(account) < 10:
+        raise ApiError(422, "رقم الحساب البنكي أو IBAN غير صحيح")
 
     min_payout = float(get_setting(conn, "min_payout_iqd", "10000"))
     amount = parse_positive_float(body.get("amount"), "مبلغ السحب", min_payout, 50_000_000.0)
     now = utc_now_iso()
+    try:
+        idem = extract_idempotency_key(body, headers)
+    except ValueError as exc:
+        raise ApiError(422, "مفتاح Idempotency غير صالح") from exc
+    try:
+        replay = idempotency_claim(conn, int(user["id"]), "captain_payout", idem)
+    except ValueError as exc:
+        raise ApiError(409, "طلب سحب مكرر قيد المعالجة") from exc
+    if replay is not None:
+        return ok(replay, "تم إرسال طلب سحب الأرباح للإدارة بنجاح", status=201)
 
+    try:
+        return _payout_tx(conn, user, cap, gateway, account, amount, now, idem)
+    except Exception:
+        idempotency_release(conn, int(user["id"]), "captain_payout", idem)
+        raise
+
+
+def _payout_tx(conn, user, cap, gateway, account, amount, now, idem):
     with write_tx(conn):
         tx = wallet_debit(
             conn,
@@ -705,6 +822,7 @@ def handle_captain_request_payout(conn: sqlite3.Connection, headers: Any, body: 
 
     BROKER.publish("payout.updated", payout_row, user_ids=[int(user["id"])], roles=["admin"])
     BROKER.publish("wallet.updated", {"user_id": int(user["id"]), "balance": float(tx["balance_after"])}, user_ids=[int(user["id"])])
+    idempotency_complete(conn, int(user["id"]), "captain_payout", idem, payout_row)
     return ok(payout_row, "تم إرسال طلب سحب الأرباح للإدارة بنجاح", status=201)
 
 
@@ -712,12 +830,13 @@ def handle_captain_complaints(conn: sqlite3.Connection, headers: Any, method: st
     user = require_auth(conn, headers, "captain")
     cap = require_captain(conn, user, require_approved=False)
     if method == "GET":
-        rows = conn.execute("SELECT * FROM complaints WHERE user_id = ? ORDER BY id DESC", (user["id"],)).fetchall()
+        rows = conn.execute("SELECT * FROM complaints WHERE user_id = ? ORDER BY id DESC LIMIT 50", (user["id"],)).fetchall()
         return ok([dict(r) for r in rows])
 
     subject = str(body.get("subject", "")).strip()
     description = str(body.get("description", "")).strip()
-    trip_id = body.get("trip_id")
+    from ..http_utils import parse_int as _parse_int
+    trip_id = _parse_int(body["trip_id"], "الرحلة", 1) if body.get("trip_id") is not None else None
     if not subject or not description:
         raise ApiError(422, "عنوان الشكوى والتفاصيل مطلوبان")
     if trip_id is not None:

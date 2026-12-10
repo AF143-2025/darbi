@@ -18,7 +18,7 @@
 +-------------------+              +-------------------+              +-------------------+
 ```
 
-## 1. الخادم المركزي الموحد (`D:\DARBI\darbi_server\`)
+## 1. الخادم المركزي الموحد (`darbi_server/`)
 - **تشغيل بلا تبعيات خارجية:** يعتمد على مكتبة Python القياسية (`http.server.ThreadingHTTPServer`, `sqlite3` بوضع `WAL` و`BEGIN IMMEDIATE`)، مما يتيح تزامناً فورياً حقيقياً عبر الأجهزة المتعددة (هاتف الزبون + هاتف الكابتن + حاسوب الإدارة) سواء عبر الشبكة المحلية أو عبر نفق HTTPS (`keep_tunnel_alive.ps1`).
 - **الاتصال الفوري (SSE):** نقطة `GET /api/v1/events/stream` تبث الأحداث لحظياً مع دعم `Last-Event-ID` لإعادة التشغيل عند انقطاع الشبكة، وتُغلق تماماً ثغرة الاعتماد على `BroadcastChannel` و`localStorage` أحادي الجهاز.
 - **نموذج الأمان والصلاحيات:**
@@ -31,5 +31,5 @@
 - يعمل مجاناً فورياً عبر خرائط Leaflet مع طبقات Google/OSM وبروكسي مخبأ لـ **Nominatim / Photon** (بحث وعنوان عكسي) و**OSRM** (مسار الطرق الفعلي والمسافة والزمن) مع احتساب تقديري تلقائي (`fallback_estimate`) عند انقطاع المزود الخارجي.
 - عند توفير متغير البيئة `GOOGLE_MAPS_API_KEY`، يتحول البروكسي تلقائياً إلى **Google Places / Geocoding / Routes API v2** دون أي تعديل على الواجهات.
 
-## 3. المرجع الهيكلي (`D:\DARBI\darbi_backend\`)
+## 3. المرجع الهيكلي (`darbi_backend/`)
 يحتفظ مجلد `darbi_backend` بهياكل Laravel (Migration، Models، Controllers، Services، Seeder، Middleware، Routes) المحدّثة والمصحّحة كمرجع جاهز للنشر المستقبلي على خادم PHP/Laravel + PostgreSQL.
