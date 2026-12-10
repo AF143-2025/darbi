@@ -26,7 +26,7 @@
               brandDarker: '#101010',
               brandGold: '#E9B832',
               brandGoldLight: '#F5CE66',
-              brandGoldDark: '#92400E',
+              brandGoldDark: '#D97706',
               brandGreen: '#10B981',
               brandRed: '#EF4444'
             },
@@ -49,7 +49,7 @@
 
   <style>
     * {
-      font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+      font-family: 'Cairo', 'Plus Jakarta Sans', 'Segoe UI', Tahoma, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
     html[lang="en"] * {
@@ -79,20 +79,6 @@
     }
     .toast-anim {
       animation: toastSlide 0.22s ease-out forwards;
-    }
-    .captain-marker-arrow {
-      width: 34px;
-      height: 34px;
-      border-radius: 9999px;
-      background: #171717;
-      border: 3px solid #E9B832;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #E9B832;
-      font-weight: 900;
-      font-size: 15px;
     }
     .surge-badge-pill {
       background: rgba(23, 23, 23, 0.92);
@@ -2488,7 +2474,7 @@
     }
 
     function makeCaptainIcon(heading = 0) {
-      return DarbiMap.captainIcon(heading, { size: 38 });
+      return DarbiMap.captainIcon(heading, { size: 34, label: '▲', rotate: true });
     }
 
     function startGpsWatch() {
@@ -2704,7 +2690,7 @@
       (state.pendingTrips || []).forEach(trip => {
         const ll = tripPickupLatLng(trip);
         if (!ll) return;
-        const m = L.marker(ll, { icon: DarbiMap.pinIcon('pickup', 'A', { size: 30 }) }).addTo(layer);
+        const m = L.marker(ll, { icon: DarbiMap.pinIcon('pickup', 'A', { size: 24, bg: '#10B981' }) }).addTo(layer);
         m.bindTooltip(`${escapeHtml(tripPickupAddr(trip))} (${formatMoney(trip.estimated_fare)})`);
         m.on('click', () => openIncomingOfferModal(trip));
       });
@@ -2945,7 +2931,7 @@
       renderDashboard();
       if (state.maps.radar && DarbiMap.isValidLatLng(place.lat, place.lng)) {
         if (state.maps.markers.radarDest) state.maps.radar.removeLayer(state.maps.markers.radarDest);
-        state.maps.markers.radarDest = L.marker([place.lat, place.lng], { icon: DarbiMap.pinIcon('place', '◎') }).addTo(state.maps.radar).bindPopup(escapeHtml(place.label)).openPopup();
+        state.maps.markers.radarDest = L.marker([place.lat, place.lng], { icon: DarbiMap.pinIcon('place', '📍', { size: 28 }) }).addTo(state.maps.radar).bindPopup(escapeHtml(place.label)).openPopup();
         state.maps.radar.flyTo([place.lat, place.lng], Math.max(state.maps.radar.getZoom(), 13), { duration: 0.8 });
       }
       refreshPendingTrips();
@@ -3370,14 +3356,14 @@
 
       if (pCoords) {
         if (!state.maps.markers.navPickup) {
-          state.maps.markers.navPickup = L.marker(pCoords, { icon: DarbiMap.pinIcon('pickup', 'A') }).addTo(map);
+          state.maps.markers.navPickup = L.marker(pCoords, { icon: DarbiMap.pinIcon('pickup', 'A', { size: 24, bg: '#10B981' }) }).addTo(map);
         } else {
           state.maps.markers.navPickup.setLatLng(pCoords);
         }
       }
       if (dCoords) {
         if (!state.maps.markers.navDropoff) {
-          state.maps.markers.navDropoff = L.marker(dCoords, { icon: DarbiMap.pinIcon('dropoff', 'B') }).addTo(map);
+          state.maps.markers.navDropoff = L.marker(dCoords, { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 24, bg: '#E9B832', border: '#171717', color: '#171717' }) }).addTo(map);
         } else {
           state.maps.markers.navDropoff.setLatLng(dCoords);
         }
@@ -3403,7 +3389,7 @@
           }
         }
         if (state.maps.markers.navRoute) map.removeLayer(state.maps.markers.navRoute);
-        state.maps.markers.navRoute = DarbiMap.drawRoute(map, coords);
+        state.maps.markers.navRoute = DarbiMap.drawRoute(map, coords, { color: '#D97706', weight: 5, opacity: 0.9, casing: false });
         DarbiMap.fitPoints(map, coords, { padding: [55, 55] });
       }
     }

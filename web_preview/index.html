@@ -24,7 +24,7 @@
             brandBorderDark: '#2E2E2E',
             brandGold: '#E9B832',
             brandGoldLight: '#F3D06D',
-            brandGoldDark: '#92400E',
+            brandGoldDark: '#B88E18',
             brandGoldDeep: '#D97706',
             brandEmerald: '#10B981',
             brandRed: '#EF4444',
@@ -44,7 +44,7 @@
   <script src="darbi-config.js"></script>
   <style>
     body {
-      font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -66,13 +66,6 @@
     .pin-shadow {
       width: 14px; height: 6px; border-radius: 50%;
       background: rgba(0,0,0,0.32); filter: blur(1px); margin: -2px auto 0;
-    }
-    .captain-marker-div {
-      display: flex; align-items: center; justify-content: center;
-      width: 38px; height: 38px; border-radius: 9999px;
-      background: #171717; border: 2.5px solid #E9B832;
-      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
-      transition: transform 0.3s ease;
     }
     .gps-pulse-dot {
       width: 16px; height: 16px; border-radius: 9999px;
@@ -3506,8 +3499,8 @@
       const lineCoords = coords.length >= 2 ? coords : fallbackCoords;
       DarbiMap.drawRoute(state.activeRouteGroup, lineCoords);
 
-      L.marker([trip.pickup_lat, trip.pickup_lng], { icon: DarbiMap.pinIcon('pickup', 'A', { size: 30 }) }).addTo(state.activeRouteGroup);
-      L.marker([trip.dropoff_lat, trip.dropoff_lng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 30 }) }).addTo(state.activeRouteGroup);
+      L.marker([trip.pickup_lat, trip.pickup_lng], { icon: DarbiMap.pinIcon('pickup', 'A', { size: 24 }) }).addTo(state.activeRouteGroup);
+      L.marker([trip.dropoff_lat, trip.dropoff_lng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 24 }) }).addTo(state.activeRouteGroup);
 
       updateCaptainMapMarker();
       fitActiveTripBounds();

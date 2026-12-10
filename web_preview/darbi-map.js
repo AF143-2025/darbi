@@ -141,28 +141,46 @@
     return map;
   }
 
+  function escapeMarkerLabel(label) {
+    return String(label == null ? '' : label)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /* Original DARBI marker: flat coloured circle, white ring, centred label
+     (customer A/B pins, admin trip pins). Colours live in darbi-theme.css. */
   function pinIcon(kind, label, opts) {
     opts = opts || {};
     var cls = 'darbi-pin darbi-pin--' + (kind || 'place') + (opts.pulse ? ' darbi-pin--pulse' : '');
-    var size = opts.size || 34;
+    var size = opts.size || 28;
+    var hex = function (v) { return /^#[0-9a-fA-F]{6}$/.test(v || '') ? v : null; };
+    var style = 'width:' + size + 'px;height:' + size + 'px' +
+      (hex(opts.bg) ? ';background:' + opts.bg : '') +
+      (hex(opts.border) ? ';border-color:' + opts.border : '') +
+      (hex(opts.color) ? ';color:' + opts.color : '');
     return L.divIcon({
       className: '',
-      html: '<div class="' + cls + '" style="width:' + size + 'px;height:' + size + 'px"><span>' +
-        String(label == null ? '' : label) + '</span></div>',
+      html: '<div class="' + cls + '" style="' + style + '">' +
+        escapeMarkerLabel(label) + '</div>',
       iconSize: [size, size],
-      iconAnchor: [size / 2, size - 2]
+      iconAnchor: [size / 2, size / 2]
     });
   }
 
-  var CAR_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.85 7h10.29l1.04 3H5.81l1.04-3zM7.5 16c-.83 0-1.5-.67-1.5-1.5S6.67 13 7.5 13s1.5.67 1.5 1.5S8.33 16 7.5 16zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>';
+  /* Original captain marker: dark circle with gold ring (🚕 for customers,
+     gold ▲ heading arrow in the captain app, status colour in admin).
+     opts: { size, label, bg, rotate } — rotation only for the ▲ arrow. */
   function captainIcon(heading, opts) {
     opts = opts || {};
-    var size = opts.size || 40;
-    var deg = Number.isFinite(Number(heading)) ? Math.round(Number(heading)) : 0;
+    var size = opts.size || 38;
+    var deg = opts.rotate && Number.isFinite(Number(heading)) ? Math.round(Number(heading)) : 0;
+    var bg = /^#[0-9a-fA-F]{6}$/.test(opts.bg || '') ? opts.bg : null;
+    var style = 'width:' + size + 'px;height:' + size + 'px' +
+      (deg ? ';transform:rotate(' + deg + 'deg)' : '') +
+      (bg ? ';background:' + bg + ';border-color:#ffffff' : '');
     return L.divIcon({
       className: '',
-      html: '<div class="darbi-captain-marker" style="width:' + size + 'px;height:' + size +
-        'px;transform:rotate(' + deg + 'deg)">' + CAR_SVG + '</div>',
+      html: '<div class="darbi-captain-marker" style="' + style + '">' +
+        escapeMarkerLabel(opts.label == null ? '🚕' : opts.label) + '</div>',
       iconSize: [size, size],
       iconAnchor: [size / 2, size / 2]
     });
@@ -172,7 +190,10 @@
     return L.divIcon({ className: '', html: '<div class="gps-pulse-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
   }
 
-  /* Cased gold route with a subtle animated flow line. Returns the group. */
+  /* Original route line. Default is the customer style: dark casing
+     (#171717, weight 7, opacity .7) under a gold line (#E9B832, weight 4,
+     opacity .95). Captain/admin pass their original single-line styles via
+     { color, weight, opacity, casing: false, dashed }. Returns the group. */
   function drawRoute(target, coords, opts) {
     opts = opts || {};
     var pts = (coords || []).filter(function (c) {
@@ -180,14 +201,15 @@
     }).map(function (c) { return [Number(c[0]), Number(c[1])]; });
     if (pts.length < 2) return null;
     var group = L.layerGroup();
-    L.polyline(pts, { color: '#171717', weight: 8, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(group);
-    L.polyline(pts, {
-      color: opts.color || '#e9b832', weight: 5, opacity: 0.98,
-      lineCap: 'round', lineJoin: 'round', dashArray: opts.dashed ? '7 8' : null
-    }).addTo(group);
-    if (!opts.dashed && opts.flow !== false) {
-      L.polyline(pts, { color: '#ffffff', weight: 2, opacity: 0.85, className: 'darbi-route-flow', interactive: false }).addTo(group);
+    if (opts.casing !== false) {
+      L.polyline(pts, { color: '#171717', weight: 7, opacity: 0.7, lineCap: 'round', lineJoin: 'round' }).addTo(group);
     }
+    L.polyline(pts, {
+      color: opts.color || '#E9B832',
+      weight: opts.weight || 4,
+      opacity: opts.opacity != null ? opts.opacity : 0.95,
+      lineCap: 'round', lineJoin: 'round', dashArray: opts.dashed ? '6,6' : null
+    }).addTo(group);
     group.addTo(target);
     group._darbiCoords = pts;
     return group;
