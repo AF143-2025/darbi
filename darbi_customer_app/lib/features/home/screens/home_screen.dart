@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -139,7 +139,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             decoration: BoxDecoration(
                               color: AppColors.charcoalCard,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.primaryGold.withOpacity(0.5)),
+                              border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.5)),
                             ),
                             child: Row(
                               children: [
@@ -185,7 +185,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       Navigator.pushNamed(context, AppRouter.taxi);
                     }
                   },
-                  border: Border.all(color: AppColors.primaryGold.withOpacity(0.6)),
+                  border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.6)),
                   child: Row(
                     children: [
                       Container(
@@ -325,13 +325,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             gradient: LinearGradient(
                               colors: [
                                 AppColors.charcoalCard,
-                                AppColors.primaryGold.withOpacity(0.18),
+                                AppColors.primaryGold.withValues(alpha: 0.18),
                               ],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: AppColors.primaryGold.withOpacity(0.45)),
+                            border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.45)),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +341,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: AppColors.primaryGold.withOpacity(0.22),
+                                    color: AppColors.primaryGold.withValues(alpha: 0.22),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
@@ -560,9 +560,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: accentColor.withOpacity(0.14),
+                  color: accentColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: accentColor.withOpacity(0.35)),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.35)),
                 ),
                 child: Icon(icon, color: accentColor, size: 26),
               ),

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -109,7 +109,7 @@ class _TaxiSearchingScreenState extends ConsumerState<TaxiSearchingScreen>
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: AppColors.primaryGold.withOpacity(1 - _pulseController.value),
+                                color: AppColors.primaryGold.withValues(alpha: 1 - _pulseController.value),
                                 width: 2,
                               ),
                             ),
@@ -120,7 +120,7 @@ class _TaxiSearchingScreenState extends ConsumerState<TaxiSearchingScreen>
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: AppColors.primaryGold
-                                  .withOpacity(0.15 * (1 - _pulseController.value)),
+                                  .withValues(alpha: 0.15 * (1 - _pulseController.value)),
                             ),
                           ),
                         ],
@@ -129,7 +129,7 @@ class _TaxiSearchingScreenState extends ConsumerState<TaxiSearchingScreen>
                           height: 84,
                           decoration: BoxDecoration(
                             gradient: noDriver ? null : AppColors.goldGradient,
-                            color: noDriver ? AppColors.error.withOpacity(0.2) : null,
+                            color: noDriver ? AppColors.error.withValues(alpha: 0.2) : null,
                             shape: BoxShape.circle,
                             border: noDriver
                                 ? Border.all(color: AppColors.error, width: 2)

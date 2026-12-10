@@ -1,15 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../network/api_client.dart';
 
-final languageProvider = StateNotifierProvider<LanguageNotifier, Locale>((ref) {
-  return LanguageNotifier();
-});
+final languageProvider =
+    NotifierProvider<LanguageNotifier, Locale>(LanguageNotifier.new);
 
-class LanguageNotifier extends StateNotifier<Locale> {
-  LanguageNotifier() : super(const Locale('ar')) {
-    _loadSavedLanguage();
+class LanguageNotifier extends Notifier<Locale> {
+  @override
+  Locale build() {
+    Future.microtask(_loadSavedLanguage);
+    return const Locale('ar');
   }
 
   Future<void> _loadSavedLanguage() async {

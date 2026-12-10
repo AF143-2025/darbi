@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/app_colors.dart';
@@ -87,7 +87,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    AppColors.primaryGold.withOpacity(0.15),
+                    AppColors.primaryGold.withValues(alpha: 0.15),
                     Colors.transparent,
                   ],
                 ),
@@ -113,7 +113,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.primaryGold.withOpacity(0.4),
+                                color: AppColors.primaryGold.withValues(alpha: 0.4),
                                 blurRadius: 24,
                                 spreadRadius: 2,
                               ),
@@ -188,7 +188,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                      AppColors.primaryGold.withOpacity(0.7),
+                      AppColors.primaryGold.withValues(alpha: 0.7),
                     ),
                   ),
                 ),

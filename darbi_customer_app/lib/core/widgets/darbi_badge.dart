@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 import '../localization/app_localizations.dart';
 
@@ -125,7 +125,7 @@ class DarbiBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: backgroundColor.withOpacity(0.95),
+        color: backgroundColor.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(

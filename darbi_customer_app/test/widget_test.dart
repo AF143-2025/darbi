@@ -1,15 +1,15 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    hide GlobalCupertinoLocalizations, GlobalMaterialLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:darbi_customer_app/core/constants/app_colors.dart';
 import 'package:darbi_customer_app/core/localization/app_localizations.dart';
 import 'package:darbi_customer_app/core/models/account_models.dart';
-import 'package:darbi_customer_app/core/models/delivery_package_model.dart';
 import 'package:darbi_customer_app/core/models/map_models.dart';
-import 'package:darbi_customer_app/core/models/order_model.dart';
 import 'package:darbi_customer_app/core/models/shop_model.dart';
 import 'package:darbi_customer_app/core/models/trip_model.dart';
 import 'package:darbi_customer_app/core/models/wallet_model.dart';

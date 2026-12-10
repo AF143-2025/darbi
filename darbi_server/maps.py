@@ -12,7 +12,14 @@ import urllib.request
 from datetime import timedelta
 from typing import Any
 
-from .config import GOOGLE_MAPS_API_KEY, NOMINATIM_BASE_URL, OSRM_BASE_URL, PHOTON_BASE_URL
+from .config import (
+    GOOGLE_MAPS_API_KEY,
+    NOMINATIM_BASE_URL,
+    OSRM_BASE_URL,
+    PHOTON_BASE_URL,
+    map_country_codes,
+    map_language,
+)
 from .db import write_tx
 from .pricing import estimate_duration_mins, haversine_km
 from .security import parse_iso, utc_now, utc_now_iso
@@ -114,11 +121,22 @@ def _nominatim_throttle() -> None:
 
 
 def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None, lng: float | None = None) -> dict[str, Any]:
+    """Worldwide place search.
+
+    No country is baked in: providers are queried globally, optionally
+    biased toward the caller's (lat, lng) when supplied, and only
+    restricted when the operator sets DARBI_MAP_COUNTRY_CODES.
+    """
     clean_q = (query or "").strip()
     if len(clean_q) < 2:
         return {"results": [], "source": "none"}
 
-    cache_key = f"search:{clean_q.lower()}:{round(lat or 33.3152, 2)}:{round(lng or 44.3661, 2)}"
+    country_codes = map_country_codes()
+    language = map_language()
+    # NB: `lat or <default>` would silently move 0.0 (equator/Greenwich)
+    # searches to Baghdad; only None means "no bias point".
+    bias = f"{round(lat, 2)}:{round(lng, 2)}" if lat is not None and lng is not None else "global"
+    cache_key = f"search:{clean_q.lower()}:{bias}:{','.join(country_codes) or 'world'}:{language}"
     cached = _cache_get(conn, cache_key)
     if cached is not None:
         return cached
@@ -128,12 +146,17 @@ def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None
 
     if GOOGLE_MAPS_API_KEY:
         try:
-            params = urllib.parse.urlencode({
-                "query": f"{clean_q} Iraq",
+            params_dict: dict[str, Any] = {
+                "query": clean_q,
                 "key": GOOGLE_MAPS_API_KEY,
-                "language": "ar",
-                "region": "iq",
-            })
+                "language": language,
+            }
+            if len(country_codes) == 1:
+                params_dict["region"] = country_codes[0]
+            if lat is not None and lng is not None:
+                params_dict["location"] = f"{lat},{lng}"
+                params_dict["radius"] = 50000
+            params = urllib.parse.urlencode(params_dict)
             data = _http_get_json(f"https://maps.googleapis.com/maps/api/place/textsearch/json?{params}", timeout=4.5)
             for item in data.get("results", [])[:8]:
                 loc = item.get("geometry", {}).get("location", {})
@@ -152,14 +175,23 @@ def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None
     if not results:
         try:
             _nominatim_throttle()
-            params = urllib.parse.urlencode({
+            params_dict = {
                 "q": clean_q,
                 "format": "jsonv2",
-                "countrycodes": "iq",
                 "limit": 8,
                 "addressdetails": 1,
-                "accept-language": "ar,en",
-            })
+                "accept-language": f"{language},en",
+            }
+            if country_codes:
+                params_dict["countrycodes"] = ",".join(country_codes)
+            if lat is not None and lng is not None:
+                # Bias (bounded=0), never restrict, toward the caller.
+                params_dict["viewbox"] = (
+                    f"{max(-180.0, lng - 0.5)},{min(90.0, lat + 0.5)},"
+                    f"{min(180.0, lng + 0.5)},{max(-90.0, lat - 0.5)}"
+                )
+                params_dict["bounded"] = 0
+            params = urllib.parse.urlencode(params_dict)
             data = _http_get_json(f"{NOMINATIM_BASE_URL}/search?{params}", timeout=4.5)
             for item in data:
                 results.append({
@@ -175,12 +207,14 @@ def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None
 
     if not results:
         try:
-            params = urllib.parse.urlencode({
-                "q": clean_q,
-                "lat": lat or 33.3152,
-                "lon": lng or 44.3661,
-                "limit": 8,
-            })
+            # Photon only supports de/en/fr/it; omit lang otherwise (local names).
+            params_dict = {"q": clean_q, "limit": 8}
+            if language in ("de", "en", "fr", "it"):
+                params_dict["lang"] = language
+            if lat is not None and lng is not None:
+                params_dict["lat"] = lat
+                params_dict["lon"] = lng
+            params = urllib.parse.urlencode(params_dict)
             data = _http_get_json(f"{PHOTON_BASE_URL}/api/?{params}", timeout=4.5)
             for feat in data.get("features", []):
                 coords = feat.get("geometry", {}).get("coordinates", [])
@@ -200,10 +234,17 @@ def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None
             results = []
 
     if not results:
-        ql = clean_q.lower()
-        for item in BAGHDAD_FALLBACK_PLACES:
-            if ql in item["title"].lower() or ql in item["address"].lower():
-                results.append(dict(item))
+        # Offline/demo fallback: known Baghdad places, text-matched only,
+        # and never presented to a caller known to be far from Baghdad.
+        near_baghdad = (
+            lat is None or lng is None
+            or haversine_km(lat, lng, 33.3152, 44.3661) <= 100.0
+        )
+        if near_baghdad:
+            ql = clean_q.lower()
+            for item in BAGHDAD_FALLBACK_PLACES:
+                if ql in item["title"].lower() or ql in item["address"].lower():
+                    results.append(dict(item))
         # Never present unrelated places as search results.
         source = "local_baghdad_fallback" if results else "none"
 
@@ -227,7 +268,7 @@ def reverse_geocode(conn: sqlite3.Connection, lat: float, lng: float) -> dict[st
             params = urllib.parse.urlencode({
                 "latlng": f"{lat},{lng}",
                 "key": GOOGLE_MAPS_API_KEY,
-                "language": "ar",
+                "language": map_language(),
             })
             data = _http_get_json(f"https://maps.googleapis.com/maps/api/geocode/json?{params}", timeout=4.5)
             if data.get("results"):
@@ -243,7 +284,7 @@ def reverse_geocode(conn: sqlite3.Connection, lat: float, lng: float) -> dict[st
                 "lat": lat,
                 "lon": lng,
                 "format": "jsonv2",
-                "accept-language": "ar,en",
+                "accept-language": f"{map_language()},en",
             })
             data = _http_get_json(f"{NOMINATIM_BASE_URL}/reverse?{params}", timeout=4.5)
             addr_obj = data.get("address", {})

@@ -10,7 +10,7 @@ from ..config import ACTIVE_TRIP_STATUSES, ALLOWED_GATEWAYS, ALLOWED_PAYMENT_MET
 from ..db import get_setting, log_audit, write_tx
 from ..dispatch import find_nearby_captains
 from ..events import BROKER
-from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, validate_lat_lng
+from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, require_in_service_area, validate_lat_lng
 from ..maps import compute_route
 from ..pricing import (
     calculate_commission_split,
@@ -33,11 +33,6 @@ from ..serializers import create_notification, format_trip, format_user_summary
 
 def _sandbox(conn: sqlite3.Connection) -> bool:
     return (not is_production()) and get_setting(conn, "sandbox_otp_enabled", "1") == "1"
-
-
-def _require_iraq(lat: float, lng: float) -> None:
-    if not (29.0 <= lat <= 37.5 and 38.8 <= lng <= 48.6):
-        raise ApiError(422, "الموقع خارج منطقة خدمة داربي في العراق حالياً")
 
 
 def _require_online_payment(payment_method: str, conn: sqlite3.Connection) -> None:
@@ -259,7 +254,7 @@ def handle_estimate_fares(conn: sqlite3.Connection, headers: Any, body: dict[str
     p_lat, p_lng = validate_lat_lng(body.get("pickup_lat"), body.get("pickup_lng"), "الانطلاق")
     d_lat, d_lng = validate_lat_lng(body.get("dropoff_lat"), body.get("dropoff_lng"), "الوجهة")
 
-    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
+    require_in_service_area(p_lat, p_lng); require_in_service_area(d_lat, d_lng)
     route_info = compute_route(conn, p_lat, p_lng, d_lat, d_lng)
     dist_km = max(0.5, float(route_info["distance_km"]))
     dur_mins = max(3, int(route_info["duration_min"]))
@@ -323,7 +318,7 @@ def handle_request_trip(conn: sqlite3.Connection, headers: Any, body: dict[str, 
     d_addr = str(body.get("dropoff_address", "")).strip()
     if not p_addr or not d_addr or len(p_addr) > 255 or len(d_addr) > 255:
         raise ApiError(422, "عنوان الانطلاق والوجهة مطلوبان")
-    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
+    require_in_service_area(p_lat, p_lng); require_in_service_area(d_lat, d_lng)
 
     payment_method = str(body.get("payment_method", "cash"))
     if payment_method not in ALLOWED_PAYMENT_METHODS:
@@ -869,7 +864,7 @@ def handle_place_order(conn: sqlite3.Connection, headers: Any, body: dict[str, A
     if payment_method not in ALLOWED_PAYMENT_METHODS:
         raise ApiError(422, "طريقة الدفع غير مدعومة")
     _require_online_payment(payment_method, conn)
-    _require_iraq(d_lat, d_lng)
+    require_in_service_area(d_lat, d_lng)
     if len(items) > 50 or len(d_addr) > 255:
         raise ApiError(422, "بيانات الطلب كبيرة جداً")
     if normalize_iraqi_phone(phone) is None:
@@ -1023,6 +1018,7 @@ def handle_delivery_estimate(conn: sqlite3.Connection, headers: Any, body: dict[
     pkg_type = str(body.get("package_type", "small_box"))
     if pkg_type not in ("documents", "small_box", "medium_box", "large_cargo", "fragile"):
         raise ApiError(422, "نوع الطرد غير صالح")
+    require_in_service_area(p_lat, p_lng); require_in_service_area(d_lat, d_lng)
     is_fragile = bool(body.get("is_fragile", False))
     dist = max(0.5, round(haversine_km(p_lat, p_lng, d_lat, d_lng) * 1.25, 2))
     fare = calculate_delivery_fare(conn, dist, pkg_type, is_fragile)
@@ -1047,7 +1043,7 @@ def handle_delivery_request(conn: sqlite3.Connection, headers: Any, body: dict[s
     if pay_method not in ("cash_pickup", "cash_delivery", "wallet", "zain_cash", "qi_card"):
         raise ApiError(422, "طريقة الدفع غير مدعومة")
     _require_online_payment(pay_method, conn)
-    _require_iraq(p_lat, p_lng); _require_iraq(d_lat, d_lng)
+    require_in_service_area(p_lat, p_lng); require_in_service_area(d_lat, d_lng)
 
     sender_name = str(body.get("sender_name", "")).strip()
     sender_phone = str(body.get("sender_phone", "")).strip()

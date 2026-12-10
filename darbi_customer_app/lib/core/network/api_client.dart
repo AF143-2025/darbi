@@ -237,8 +237,8 @@ class ApiClient {
       ApiEndpoints.mapsSearch,
       query: {
         'q': query,
-        if (lat != null) 'lat': lat,
-        if (lng != null) 'lng': lng,
+        'lat': ?lat,
+        'lng': ?lng,
       },
     );
     final raw = res['data'];
@@ -358,7 +358,7 @@ class ApiClient {
   Future<void> markNotificationsRead({List<int>? ids}) async {
     await _post(
       ApiEndpoints.notificationsRead,
-      body: {if (ids != null) 'ids': ids},
+      body: {'ids': ?ids},
     );
   }
 
@@ -596,7 +596,7 @@ class ApiClient {
       body: {
         'subject': subject.trim(),
         'description': description.trim(),
-        if (tripId != null) 'trip_id': tripId,
+        'trip_id': ?tripId,
       },
     );
     final data = (res['data'] as Map<String, dynamic>?) ?? res;

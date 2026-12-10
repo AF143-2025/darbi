@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/account_models.dart';
@@ -174,6 +174,7 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                   isLoading: saving,
                   onPressed: () async {
                     if (labelCtrl.text.trim().isEmpty || addressCtrl.text.trim().isEmpty) return;
+                    final messenger = ScaffoldMessenger.of(context);
                     setModalState(() => saving = true);
                     try {
                       await _apiClient.createAddress(
@@ -188,7 +189,7 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                     } on ApiException catch (e) {
                       setModalState(() => saving = false);
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
                         );
                       }
@@ -241,7 +242,7 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: AppColors.primaryGold.withOpacity(0.15),
+                                    color: AppColors.primaryGold.withValues(alpha: 0.15),
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(Icons.bookmark,

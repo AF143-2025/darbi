@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/shop_model.dart';
@@ -98,7 +98,7 @@ class _RestaurantDetailsScreenState extends State<RestaurantDetailsScreen> {
               icon: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.6),
+                  color: Colors.black.withValues(alpha: 0.6),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.arrow_back, color: Colors.white, size: 18),
@@ -110,7 +110,7 @@ class _RestaurantDetailsScreenState extends State<RestaurantDetailsScreen> {
                   ? Image.network(
                       _shopDetails.coverUrl!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(color: AppColors.charcoalCard),
+                      errorBuilder: (_, _, _) => Container(color: AppColors.charcoalCard),
                     )
                   : Container(color: AppColors.charcoalCard),
             ),
@@ -234,7 +234,7 @@ class _RestaurantDetailsScreenState extends State<RestaurantDetailsScreen> {
                                   width: 72,
                                   height: 72,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(
+                                  errorBuilder: (_, _, _) => Container(
                                     width: 72,
                                     height: 72,
                                     color: AppColors.charcoalDark,

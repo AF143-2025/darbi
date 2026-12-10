@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import WEB_PREVIEW_DIR, cors_allowed_origins, is_production, trust_proxy_headers
+from .config import WEB_PREVIEW_DIR, cors_allowed_origins, is_production, map_country_codes, service_area_bbox, trust_proxy_headers
 from .db import connect, init_db
 from .dispatch import start_timeout_sweeper
 from .events import BROKER, TICKET_MANAGER
@@ -243,6 +243,10 @@ class DarbiRequestHandler(BaseHTTPRequestHandler):
 
 
 def create_server(host: str = "0.0.0.0", port: int = 8085, db_path: str | None = None) -> tuple[DarbiHTTPServer, threading.Thread]:
+    # Fail closed on a malformed service-area / map-country config instead
+    # of silently serving or rejecting the wrong geography.
+    service_area_bbox()
+    map_country_codes()
     init_db(db_path)
     srv = DarbiHTTPServer((host, port), db_path=db_path)
     sweeper = start_timeout_sweeper(srv.stop_event, db_path=db_path)

@@ -4,9 +4,8 @@ import '../../../core/models/trip_model.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/sse_service.dart';
 
-final taxiProvider = StateNotifierProvider<TaxiNotifier, TaxiState>((ref) {
-  return TaxiNotifier();
-});
+final taxiProvider =
+    NotifierProvider<TaxiNotifier, TaxiState>(TaxiNotifier.new);
 
 class TaxiState {
   final TripModel? activeTrip;
@@ -34,13 +33,19 @@ class TaxiState {
   }
 }
 
-class TaxiNotifier extends StateNotifier<TaxiState> {
+class TaxiNotifier extends Notifier<TaxiState> {
   final ApiClient _apiClient = ApiClient();
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _pollTimer;
 
-  TaxiNotifier() : super(const TaxiState()) {
+  @override
+  TaxiState build() {
+    ref.onDispose(() {
+      _sseSub?.cancel();
+      _pollTimer?.cancel();
+    });
     _listenSse();
+    return const TaxiState();
   }
 
   void _listenSse() {
@@ -175,10 +180,4 @@ class TaxiNotifier extends StateNotifier<TaxiState> {
     }
   }
 
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    _sseSub?.cancel();
-    super.dispose();
-  }
 }

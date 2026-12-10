@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -148,7 +148,7 @@ class ProfileScreen extends ConsumerWidget {
               // Wallet Summary linking to real WalletScreen
               DarbiCard(
                 onTap: () => Navigator.pushNamed(context, AppRouter.wallet),
-                border: Border.all(color: AppColors.primaryGold.withOpacity(0.4)),
+                border: Border.all(color: AppColors.primaryGold.withValues(alpha: 0.4)),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -240,8 +240,8 @@ class ProfileScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
               DarbiCard(
-                backgroundColor: AppColors.error.withOpacity(0.08),
-                border: Border.all(color: AppColors.error.withOpacity(0.3)),
+                backgroundColor: AppColors.error.withValues(alpha: 0.08),
+                border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                 onTap: () async {
                   await ref.read(authProvider.notifier).logout();
                   if (context.mounted) {

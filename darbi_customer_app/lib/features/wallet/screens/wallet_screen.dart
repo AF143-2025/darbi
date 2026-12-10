@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -176,6 +176,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                   text: '${context.tr('confirm_topup')} (${selectedAmount.toInt()} ${context.tr('iqd')})',
                   isLoading: submitting,
                   onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
                     setModalState(() => submitting = true);
                     try {
                       final updated = await _apiClient.topUpWallet(
@@ -192,7 +193,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     } on ApiException catch (e) {
                       setModalState(() => submitting = false);
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
                         );
                       }
@@ -363,7 +364,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                               ),
                               borderRadius: BorderRadius.circular(24),
                               border: Border.all(
-                                color: AppColors.primaryGold.withOpacity(0.5),
+                                color: AppColors.primaryGold.withValues(alpha: 0.5),
                                 width: 1.5,
                               ),
                             ),
@@ -386,7 +387,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                                       padding:
                                           const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: AppColors.primaryGold.withOpacity(0.2),
+                                        color: AppColors.primaryGold.withValues(alpha: 0.2),
                                         borderRadius: BorderRadius.circular(12),
                                       ),
                                       child: Row(
@@ -510,7 +511,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                                         padding: const EdgeInsets.all(10),
                                         decoration: BoxDecoration(
                                           color: (isCredit ? AppColors.success : AppColors.error)
-                                              .withOpacity(0.15),
+                                              .withValues(alpha: 0.15),
                                           shape: BoxShape.circle,
                                         ),
                                         child: Icon(
