@@ -86,6 +86,7 @@ def _route(
 
     # Customer Auth
     if method == "POST" and path == "/api/v1/customer/auth/request-otp":
+        _enforce_rate_limit(f"request_otp_ip:{client_ip}", limit=120, window_seconds=600, msg="تم تجاوز حد طلبات رمز التحقق، يرجى الانتظار")
         return auth_handlers.handle_customer_request_otp(conn, body)
     if method == "POST" and path == "/api/v1/customer/auth/verify-otp":
         _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
@@ -143,17 +144,22 @@ def _route(
         return customer_handlers.handle_place_order(conn, headers, body)
     if method == "GET" and path == "/api/v1/customer/orders/active":
         return customer_handlers.handle_active_orders(conn, headers)
+    if method == "POST" and (m := re.fullmatch(r"/api/v1/customer/orders/(\d+)/cancel", path)):
+        return customer_handlers.handle_cancel_order(conn, headers, int(m.group(1)))
     if method == "GET" and (m := re.fullmatch(r"/api/v1/customer/orders/(\d+)/track", path)):
         return customer_handlers.handle_track_order(conn, headers, int(m.group(1)))
     if method == "POST" and path == "/api/v1/customer/delivery/estimate":
         return customer_handlers.handle_delivery_estimate(conn, headers, body)
     if method == "POST" and path == "/api/v1/customer/delivery/request":
         return customer_handlers.handle_delivery_request(conn, headers, body)
+    if method == "POST" and (m := re.fullmatch(r"/api/v1/customer/delivery/packages/(\d+)/cancel", path)):
+        return customer_handlers.handle_cancel_package(conn, headers, int(m.group(1)))
     if method == "GET" and (m := re.fullmatch(r"/api/v1/customer/delivery/packages/(\d+)/track", path)):
         return customer_handlers.handle_track_package(conn, headers, int(m.group(1)))
 
     # Captain Auth & App
     if method == "POST" and path == "/api/v1/captain/auth/request-otp":
+        _enforce_rate_limit(f"request_otp_ip:{client_ip}", limit=120, window_seconds=600, msg="تم تجاوز حد طلبات رمز التحقق، يرجى الانتظار")
         return auth_handlers.handle_captain_request_otp(conn, body)
     if method == "POST" and path == "/api/v1/captain/auth/verify-otp":
         _enforce_rate_limit(f"verify_otp_ip:{client_ip}", limit=60, window_seconds=60, msg="تم تجاوز عدد محاولات التحقق، يرجى الانتظار")
@@ -246,6 +252,14 @@ def _route(
         return admin_handlers.handle_admin_payout_decision(conn, headers, int(m.group(1)), body)
     if method == "GET" and path == "/api/v1/admin/reports/finance":
         return admin_handlers.handle_admin_finance_report(conn, headers, query)
+    if method == "GET" and path == "/api/v1/admin/orders":
+        return admin_handlers.handle_admin_orders(conn, headers, query)
+    if method == "POST" and (m := re.fullmatch(r"/api/v1/admin/orders/(\d+)/status", path)):
+        return admin_handlers.handle_admin_order_status(conn, headers, int(m.group(1)), body)
+    if method == "GET" and path == "/api/v1/admin/packages":
+        return admin_handlers.handle_admin_packages(conn, headers, query)
+    if method == "POST" and (m := re.fullmatch(r"/api/v1/admin/packages/(\d+)/status", path)):
+        return admin_handlers.handle_admin_package_status(conn, headers, int(m.group(1)), body)
     if method == "GET" and path == "/api/v1/admin/audit-logs":
         return admin_handlers.handle_admin_audit_logs(conn, headers)
 

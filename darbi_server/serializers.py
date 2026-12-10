@@ -29,7 +29,7 @@ def format_user_summary(conn: sqlite3.Connection, user_row: sqlite3.Row | dict[s
     }
 
 
-def format_captain(conn: sqlite3.Connection, cap_row: sqlite3.Row | dict[str, Any], include_docs: bool = True) -> dict[str, Any]:
+def format_captain(conn: sqlite3.Connection, cap_row: sqlite3.Row | dict[str, Any], include_docs: bool = True, include_sensitive: bool = True) -> dict[str, Any]:
     cap_id = int(cap_row["id"])
     user = conn.execute("SELECT * FROM users WHERE id = ?", (cap_row["user_id"],)).fetchone()
     veh = conn.execute(
@@ -44,7 +44,7 @@ def format_captain(conn: sqlite3.Connection, cap_row: sqlite3.Row | dict[str, An
     ).fetchone()
     wallet = ensure_wallet(conn, int(cap_row["user_id"]))
     docs = []
-    if include_docs:
+    if include_docs and include_sensitive:
         doc_rows = conn.execute(
             "SELECT id, doc_type, file_url, status, rejection_reason, reviewed_at, created_at FROM captain_documents WHERE captain_id = ? ORDER BY id",
             (cap_id,),
@@ -79,8 +79,9 @@ def format_captain(conn: sqlite3.Connection, cap_row: sqlite3.Row | dict[str, An
         "avatar": user["avatar"] if user else None,
         "rating": round(float(user["rating"]), 2) if user else 5.0,
         "user_status": user["status"] if user else "active",
-        "national_id_number": cap_row["national_id_number"],
-        "license_number": cap_row["license_number"],
+        "national_id_number": cap_row["national_id_number"] if include_sensitive else None,
+        "license_number": cap_row["license_number"] if include_sensitive else None,
+        "gender": cap_row["gender"] if "gender" in cap_row.keys() else None,
         "is_active": bool(cap_row["is_active"]),
         "is_online": bool(cap_row["is_online"]),
         "auto_accept": bool(cap_row["auto_accept"]),
@@ -105,7 +106,7 @@ def format_captain(conn: sqlite3.Connection, cap_row: sqlite3.Row | dict[str, An
     }
 
 
-def format_trip(conn: sqlite3.Connection, trip_row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+def format_trip(conn: sqlite3.Connection, trip_row: sqlite3.Row | dict[str, Any], *, hide_customer_contact: bool = False) -> dict[str, Any]:
     trip_id = int(trip_row["id"])
     cat = conn.execute("SELECT * FROM vehicle_categories WHERE id = ?", (trip_row["vehicle_category_id"],)).fetchone()
     cust = conn.execute("SELECT id, name, phone, avatar, rating FROM users WHERE id = ?", (trip_row["customer_id"],)).fetchone()
@@ -148,8 +149,8 @@ def format_trip(conn: sqlite3.Connection, trip_row: sqlite3.Row | dict[str, Any]
         } if cat else None,
         "customer": {
             "id": int(cust["id"]),
-            "name": cust["name"],
-            "phone": cust["phone"],
+            "name": (str(cust["name"]).split()[0] if hide_customer_contact and cust["name"] else cust["name"]),
+            "phone": None if hide_customer_contact else cust["phone"],
             "avatar": cust["avatar"],
             "rating": round(float(cust["rating"]), 2),
         } if cust else None,

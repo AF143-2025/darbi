@@ -8,7 +8,7 @@ import sqlite3
 from contextlib import contextmanager
 from typing import Iterator
 
-from .config import DEFAULT_DB_PATH
+from .config import DEFAULT_DB_PATH, is_production, seed_demo_data
 from .security import hash_password, utc_now_iso
 
 SCHEMA_SQL = """
@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS captains (
     city_id INTEGER REFERENCES cities(id) ON DELETE SET NULL,
     national_id_number TEXT,
     license_number TEXT,
+    gender TEXT CHECK (gender IN ('female', 'male')),
     license_expiry TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
     is_online INTEGER NOT NULL DEFAULT 0,
@@ -216,6 +217,7 @@ CREATE TABLE IF NOT EXISTS trips (
     commission_amount REAL NOT NULL DEFAULT 0.0,
     captain_net_amount REAL NOT NULL DEFAULT 0.0,
     tip_amount REAL NOT NULL DEFAULT 0.0,
+    wallet_hold_amount REAL NOT NULL DEFAULT 0.0,
     currency TEXT NOT NULL DEFAULT 'IQD',
     payment_method TEXT NOT NULL DEFAULT 'cash' CHECK (payment_method IN ('cash', 'wallet', 'zain_cash', 'qi_card')),
     payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'paid', 'refunded', 'failed')),
@@ -241,6 +243,7 @@ CREATE TABLE IF NOT EXISTS trips (
 CREATE INDEX IF NOT EXISTS idx_trips_status ON trips(status);
 CREATE INDEX IF NOT EXISTS idx_trips_customer ON trips(customer_id, status);
 CREATE INDEX IF NOT EXISTS idx_trips_captain ON trips(captain_id, status);
+CREATE INDEX IF NOT EXISTS idx_trips_pending_created ON trips(status, created_at);
 
 CREATE TABLE IF NOT EXISTS trip_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -511,6 +514,16 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL,
+    idem_key TEXT NOT NULL,
+    response_json TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, endpoint, idem_key)
+);
+
 CREATE TABLE IF NOT EXISTS maps_cache (
     cache_key TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -518,6 +531,10 @@ CREATE TABLE IF NOT EXISTS maps_cache (
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_orders_customer_status ON orders(customer_id, status);
+CREATE INDEX IF NOT EXISTS idx_packages_customer_status ON delivery_packages(customer_id, status);
+CREATE INDEX IF NOT EXISTS idx_payouts_status ON payout_requests(status, id);
+CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status, id);
 """
 
 
@@ -527,7 +544,8 @@ def get_db_path(db_path: str | None = None) -> str:
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
     path = get_db_path(db_path)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(path, timeout=15.0, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL;")
@@ -550,7 +568,12 @@ def write_tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 
 def _ensure_schema_migrations(conn: sqlite3.Connection) -> None:
+    cap_cols = {row["name"] for row in conn.execute("PRAGMA table_info(captains)").fetchall()}
+    if "gender" not in cap_cols:
+        conn.execute("ALTER TABLE captains ADD COLUMN gender TEXT CHECK (gender IN ('female', 'male'))")
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(trips)").fetchall()}
+    if "wallet_hold_amount" not in cols:
+        conn.execute("ALTER TABLE trips ADD COLUMN wallet_hold_amount REAL NOT NULL DEFAULT 0.0")
     snapshot_cols = (
         ("base_fare_rate", "REAL"),
         ("per_km_rate", "REAL"),
@@ -641,7 +664,7 @@ def seed_database(conn: sqlite3.Connection) -> None:
         ("support_phone", "+9647800000000", "general", "Customer and captain support phone"),
         ("currency", "IQD", "pricing", "Default platform currency"),
         ("captain_commission_rate", "15", "commissions", "Default platform commission percentage"),
-        ("sandbox_otp_enabled", "1", "auth", "Expose demo_otp in OTP request response during sandbox/testing"),
+        ("sandbox_otp_enabled", "0" if is_production() else "1", "auth", "Expose demo_otp in OTP request response during sandbox/testing"),
         ("free_waiting_minutes", "5", "pricing", "Default free waiting minutes before fee starts"),
         ("waiting_fee_per_min", "250", "pricing", "Default waiting fee per minute in IQD"),
         ("delivery_base_fare", "3000", "pricing", "Base parcel delivery fare in IQD"),
@@ -660,14 +683,38 @@ def seed_database(conn: sqlite3.Connection) -> None:
         )
 
     # 5. Admin Account (hashed password; zero fake trips/earnings)
+    if is_production():
+        # Fail closed: production must supply its own admin password and OTP
+        # pepper, and sandbox/demo access is forcibly disabled even if an
+        # older development database is reused.
+        admin_password = os.environ.get("DARBI_ADMIN_PASSWORD", "")
+        if len(admin_password) < 12:
+            raise RuntimeError("DARBI_ADMIN_PASSWORD (min 12 chars) is required in production")
+        if len(os.environ.get("DARBI_OTP_PEPPER", "").strip()) < 16:
+            raise RuntimeError("DARBI_OTP_PEPPER (min 16 chars) is required in production")
+        conn.execute(
+            "UPDATE system_settings SET value = '0', updated_at = ? WHERE key = 'sandbox_otp_enabled'",
+            (now,),
+        )
+        conn.execute(
+            "UPDATE captains SET is_online = 0, is_active = 0, updated_at = ? "
+            "WHERE user_id IN (SELECT id FROM users WHERE phone = '+9647801234567')",
+            (now,),
+        )
     admin_row = conn.execute("SELECT id FROM users WHERE email = 'admin@darbi.iq'").fetchone()
+    if admin_row and os.environ.get("DARBI_ADMIN_PASSWORD"):
+        # Operator-supplied password also rotates an existing admin account.
+        conn.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+            (hash_password(os.environ["DARBI_ADMIN_PASSWORD"]), now, admin_row["id"]),
+        )
     if not admin_row:
         cur = conn.execute(
             """
             INSERT INTO users (name, phone, email, password_hash, role, status, rating, locale, phone_verified_at, created_at, updated_at)
             VALUES (?, ?, ?, ?, 'admin', 'active', 5.0, 'ar', ?, ?, ?)
             """,
-            ("المدير العام | دَرْبي", "+9647800000001", "admin@darbi.iq", hash_password("darbi2026"), now, now, now),
+            ("المدير العام | دَرْبي", "+9647800000001", "admin@darbi.iq", hash_password(os.environ.get("DARBI_ADMIN_PASSWORD") or "darbi2026"), now, now, now),
         )
         admin_id = cur.lastrowid
         conn.execute(
@@ -676,7 +723,7 @@ def seed_database(conn: sqlite3.Connection) -> None:
         )
 
     # 5b. Demo Approved Captain (+9647801234567) when sandbox_otp_enabled == '1' (0 fake trips/earnings, offline by default)
-    if get_setting(conn, "sandbox_otp_enabled", "1") == "1":
+    if seed_demo_data() and get_setting(conn, "sandbox_otp_enabled", "1") == "1":
         demo_cap_user = conn.execute("SELECT id FROM users WHERE phone = '+9647801234567' AND deleted_at IS NULL").fetchone()
         if not demo_cap_user:
             cur_u = conn.execute(
@@ -721,53 +768,54 @@ def seed_database(conn: sqlite3.Connection) -> None:
                     (demo_cap_id, dtype, f"sandbox://verified/{dtype}.jpg", now, now, now),
                 )
 
-    # 6. Promo Coupons
-    coupons = [
-        ("DARBI25", "percentage", 25.0, 5000.0, 3000.0, "all", 10000),
-        ("BAGHDAD", "fixed", 2000.0, 6000.0, None, "taxi", 5000),
-    ]
-    for code, dtype, dval, min_sp, max_d, stype, max_u in coupons:
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO coupons (code, discount_type, discount_value, min_spend, max_discount, service_type, max_uses, uses_count, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)
-            """,
-            (code, dtype, dval, min_sp, max_d, stype, max_u, now, now),
-        )
+    if seed_demo_data():
+        # 6. Promo Coupons
+        coupons = [
+            ("DARBI25", "percentage", 25.0, 5000.0, 3000.0, "all", 10000),
+            ("BAGHDAD", "fixed", 2000.0, 6000.0, None, "taxi", 5000),
+        ]
+        for code, dtype, dval, min_sp, max_d, stype, max_u in coupons:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO coupons (code, discount_type, discount_value, min_spend, max_discount, service_type, max_uses, uses_count, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)
+                """,
+                (code, dtype, dval, min_sp, max_d, stype, max_u, now, now),
+            )
 
-    # 7. Shops & Menu Catalog (for customer app food/market browsing; 0 fake orders)
-    shops = [
-        ("مطعم زرزور للمشاوي العراقية", "Zarzour Grill Restaurant", "food", "مشاوي وكباب", 4.9, 30, 2500.0, 10000.0, 33.3050, 44.3720, "بغداد، الكرادة، شارع المسبح"),
-        ("سوبرماركت المنصور المركزي", "Mansour Central Market", "market", "مواد غذائية وألبان", 4.85, 25, 2000.0, 5000.0, 33.3110, 44.3600, "بغداد، المنصور، ساحة أبو جعفر"),
-    ]
-    for s_ar, s_en, s_type, tag, rating, mins, fee, min_ord, lat, lng, addr in shops:
+        # 7. Shops & Menu Catalog (for customer app food/market browsing; 0 fake orders)
+        shops = [
+            ("مطعم زرزور للمشاوي العراقية", "Zarzour Grill Restaurant", "food", "مشاوي وكباب", 4.9, 30, 2500.0, 10000.0, 33.3050, 44.3720, "بغداد، الكرادة، شارع المسبح"),
+            ("سوبرماركت المنصور المركزي", "Mansour Central Market", "market", "مواد غذائية وألبان", 4.85, 25, 2000.0, 5000.0, 33.3110, 44.3600, "بغداد، المنصور، ساحة أبو جعفر"),
+        ]
+        for s_ar, s_en, s_type, tag, rating, mins, fee, min_ord, lat, lng, addr in shops:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO shops (name_ar, name_en, type, category_tag, rating, review_count, estimated_delivery_mins, delivery_fee, min_order_amount, lat, lng, address_text, is_open, is_featured, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)
+                """,
+                (s_ar, s_en, s_type, tag, rating, mins, fee, min_ord, lat, lng, addr, now, now),
+            )
+        zarzour_id = conn.execute("SELECT id FROM shops WHERE name_en = 'Zarzour Grill Restaurant'").fetchone()["id"]
+        market_id = conn.execute("SELECT id FROM shops WHERE name_en = 'Mansour Central Market'").fetchone()["id"]
         conn.execute(
-            """
-            INSERT OR IGNORE INTO shops (name_ar, name_en, type, category_tag, rating, review_count, estimated_delivery_mins, delivery_fee, min_order_amount, lat, lng, address_text, is_open, is_featured, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)
-            """,
-            (s_ar, s_en, s_type, tag, rating, mins, fee, min_ord, lat, lng, addr, now, now),
+            "INSERT OR IGNORE INTO product_categories (shop_id, name_ar, name_en, sort_order, is_active, created_at, updated_at) VALUES (?, 'أطباق المشاوي الرئيسية', 'Main Grills', 1, 1, ?, ?)",
+            (zarzour_id, now, now),
         )
-    zarzour_id = conn.execute("SELECT id FROM shops WHERE name_en = 'Zarzour Grill Restaurant'").fetchone()["id"]
-    market_id = conn.execute("SELECT id FROM shops WHERE name_en = 'Mansour Central Market'").fetchone()["id"]
-    conn.execute(
-        "INSERT OR IGNORE INTO product_categories (shop_id, name_ar, name_en, sort_order, is_active, created_at, updated_at) VALUES (?, 'أطباق المشاوي الرئيسية', 'Main Grills', 1, 1, ?, ?)",
-        (zarzour_id, now, now),
-    )
-    conn.execute(
-        "INSERT OR IGNORE INTO product_categories (shop_id, name_ar, name_en, sort_order, is_active, created_at, updated_at) VALUES (?, 'ألبان وأجبان طازجة', 'Fresh Dairy', 1, 1, ?, ?)",
-        (market_id, now, now),
-    )
-    grill_cat = conn.execute("SELECT id FROM product_categories WHERE shop_id = ? AND name_en = 'Main Grills'", (zarzour_id,)).fetchone()["id"]
-    dairy_cat = conn.execute("SELECT id FROM product_categories WHERE shop_id = ? AND name_en = 'Fresh Dairy'", (market_id,)).fetchone()["id"]
-    conn.execute(
-        "INSERT OR IGNORE INTO products (shop_id, product_category_id, name_ar, name_en, description_ar, price, is_available, calories, created_at, updated_at) VALUES (?, ?, 'كباب عراقي فاخر (نفر)', 'Premium Iraqi Kebab', 'أربعة أسياخ لحم غنم طازج مع الخبز والسلطات', 16000.0, 1, 680, ?, ?)",
-        (zarzour_id, grill_cat, now, now),
-    )
-    conn.execute(
-        "INSERT OR IGNORE INTO products (shop_id, product_category_id, name_ar, name_en, description_ar, price, is_available, calories, created_at, updated_at) VALUES (?, ?, 'قيمر عرب عراقي فاخر (500 غرام)', 'Fresh Iraqi Qaimar (500g)', 'قيمر سدة الهندية الطازج', 7500.0, 1, 420, ?, ?)",
-        (market_id, dairy_cat, now, now),
-    )
+        conn.execute(
+            "INSERT OR IGNORE INTO product_categories (shop_id, name_ar, name_en, sort_order, is_active, created_at, updated_at) VALUES (?, 'ألبان وأجبان طازجة', 'Fresh Dairy', 1, 1, ?, ?)",
+            (market_id, now, now),
+        )
+        grill_cat = conn.execute("SELECT id FROM product_categories WHERE shop_id = ? AND name_en = 'Main Grills'", (zarzour_id,)).fetchone()["id"]
+        dairy_cat = conn.execute("SELECT id FROM product_categories WHERE shop_id = ? AND name_en = 'Fresh Dairy'", (market_id,)).fetchone()["id"]
+        conn.execute(
+            "INSERT OR IGNORE INTO products (shop_id, product_category_id, name_ar, name_en, description_ar, price, is_available, calories, created_at, updated_at) VALUES (?, ?, 'كباب عراقي فاخر (نفر)', 'Premium Iraqi Kebab', 'أربعة أسياخ لحم غنم طازج مع الخبز والسلطات', 16000.0, 1, 680, ?, ?)",
+            (zarzour_id, grill_cat, now, now),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO products (shop_id, product_category_id, name_ar, name_en, description_ar, price, is_available, calories, created_at, updated_at) VALUES (?, ?, 'قيمر عرب عراقي فاخر (500 غرام)', 'Fresh Iraqi Qaimar (500g)', 'قيمر سدة الهندية الطازج', 7500.0, 1, 420, ?, ?)",
+            (market_id, dairy_cat, now, now),
+        )
 
 
 def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:

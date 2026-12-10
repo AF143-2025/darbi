@@ -157,7 +157,7 @@ def validate_and_calc_coupon(
         discount = round((amount * float(row["discount_value"])) / 100.0, 2)
         if row["max_discount"] is not None:
             discount = min(discount, float(row["max_discount"]))
-    return dict(row), round(discount, 2), None
+    return dict(row), round(min(discount, amount), 2), None
 
 
 def ensure_wallet(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
@@ -238,3 +238,62 @@ def wallet_debit(
         (txn_num, wallet["id"], category, round(amount, 2), new_balance, reference_id, desc_ar, desc_en, now),
     )
     return dict(conn.execute("SELECT * FROM wallet_transactions WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+# --- Idempotency for money-moving POSTs -------------------------------------
+import json as _json
+
+from .db import write_tx as _write_tx
+
+
+def idempotency_claim(conn: sqlite3.Connection, user_id: int, endpoint: str, key: str | None) -> dict[str, Any] | None:
+    """Claim a key before executing. Returns stored response dict on replay.
+
+    Returns None when the caller should execute (no key, or fresh claim).
+    Raises ValueError('in_progress') for a concurrent duplicate.
+    """
+    if not key:
+        return None
+    with _write_tx(conn):
+        row = conn.execute(
+            "SELECT response_json FROM idempotency_keys WHERE user_id = ? AND endpoint = ? AND idem_key = ?",
+            (user_id, endpoint, key),
+        ).fetchone()
+        if row:
+            if row["response_json"]:
+                return _json.loads(row["response_json"])
+            raise ValueError("in_progress")
+        conn.execute(
+            "INSERT INTO idempotency_keys (user_id, endpoint, idem_key, response_json, created_at) VALUES (?, ?, ?, NULL, ?)",
+            (user_id, endpoint, key, utc_now_iso()),
+        )
+    return None
+
+
+def idempotency_complete(conn: sqlite3.Connection, user_id: int, endpoint: str, key: str | None, payload: dict[str, Any]) -> None:
+    if not key:
+        return
+    with _write_tx(conn):
+        conn.execute(
+            "UPDATE idempotency_keys SET response_json = ? WHERE user_id = ? AND endpoint = ? AND idem_key = ?",
+            (_json.dumps(payload, ensure_ascii=False), user_id, endpoint, key),
+        )
+
+
+def idempotency_release(conn: sqlite3.Connection, user_id: int, endpoint: str, key: str | None) -> None:
+    if not key:
+        return
+    with _write_tx(conn):
+        conn.execute(
+            "DELETE FROM idempotency_keys WHERE user_id = ? AND endpoint = ? AND idem_key = ? AND response_json IS NULL",
+            (user_id, endpoint, key),
+        )
+
+
+def extract_idempotency_key(body: dict[str, Any], headers: Any) -> str | None:
+    raw = body.get("idempotency_key") or (headers.get("Idempotency-Key") if headers else None)
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not (8 <= len(raw.strip()) <= 128):
+        raise ValueError("invalid_idempotency_key")
+    return raw.strip()

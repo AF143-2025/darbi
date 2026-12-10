@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-WORKSPACE_DIR = Path(r"D:\DARBI")
+WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 WEB_PREVIEW_DIR = WORKSPACE_DIR / "web_preview"
 TESTS_DIR = Path(__file__).resolve().parent
 SCREENSHOTS_DIR = TESTS_DIR / "screenshots"
@@ -29,7 +29,10 @@ SCREENSHOTS_DIR = TESTS_DIR / "screenshots"
 DEFAULT_BASE_URL = os.environ.get("DARBI_BASE_URL", "http://127.0.0.1:8085").rstrip("/")
 ADMIN_EMAIL = os.environ.get("DARBI_ADMIN_EMAIL", "admin@darbi.iq")
 ADMIN_PASSWORD = os.environ.get("DARBI_ADMIN_PASSWORD", "darbi2026")
-CHROME_PATH = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+CHROME_PATH = Path(os.environ.get(
+    "DARBI_CHROME_PATH",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt" else "/usr/bin/google-chrome",
+))
 
 # Realistic Baghdad coordinates (Al-Karrada <-> Al-Mansour <-> Al-Jadriya)
 KARRADA_COORDS = (33.3050, 44.4250)
@@ -179,7 +182,15 @@ def register_and_approve_captain(
     """Register a new captain, approve KYC as admin, authenticate via OTP, and optionally go online."""
     cap_phone = phone or unique_iraqi_phone()
     plate = plate_number or f"{random.randint(10000, 99999)} ب"
+    s_otp, b_otp, _ = api_request(
+        "POST", "/api/v1/captain/auth/request-otp", base_url=base_url, json_body={"phone": cap_phone}
+    )
+    assert s_otp == 200, f"Captain request-otp failed ({s_otp}): {b_otp}"
     reg_payload = {
+        "otp": extract_otp(b_otp),
+        "national_id_number": "199001010000",
+        "license_number": "BG-100000",
+        "gender": "male",
         "name": name,
         "phone": cap_phone,
         "vehicle_category_id": vehicle_category_id,
@@ -193,6 +204,7 @@ def register_and_approve_captain(
             "national_id": "data:image/png;base64,iVBORw0KGgo=",
             "driver_license": "data:image/png;base64,iVBORw0KGgo=",
             "vehicle_registration": "data:image/png;base64,iVBORw0KGgo=",
+            "profile_photo": "data:image/png;base64,iVBORw0KGgo=",
         },
     }
     s_reg, b_reg, _ = api_request(
@@ -298,7 +310,7 @@ class SSEStreamClient:
         parsed = urllib.parse.urlparse(self.base_url)
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        path = f"{parsed.path}/api/v1/events/stream?token={urllib.parse.quote(self.token)}"
+        path = f"{parsed.path}/api/v1/events/stream"
         headers = {
             "Accept": "text/event-stream",
             "Cache-Control": "no-cache",

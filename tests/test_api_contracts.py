@@ -28,7 +28,7 @@ pytestmark = pytest.mark.api
 @pytest.fixture(scope="module", autouse=True)
 def ensure_backend_up() -> None:
     if not wait_for_server(DEFAULT_BASE_URL, timeout_sec=5.0):
-        pytest.skip(f"DARBI central server not reachable at {DEFAULT_BASE_URL}/api/v1/health")
+        pytest.fail(f"DARBI central server not reachable at {DEFAULT_BASE_URL}/api/v1/health")
 
 
 def test_health_and_public_config() -> None:
@@ -129,10 +129,17 @@ def test_auth_validation_and_role_isolation_security() -> None:
 def test_kyc_gate_and_gps_required_for_captain_online() -> None:
     admin_token, _ = login_admin()
     pending_phone = unique_iraqi_phone()
+    _s_otp, _b_otp, _ = api_request(
+        "POST", "/api/v1/captain/auth/request-otp", json_body={"phone": pending_phone}
+    )
     s_reg, b_reg, _ = api_request(
         "POST",
         "/api/v1/captain/auth/register",
         json_body={
+            "otp": extract_otp(_b_otp),
+            "national_id_number": "199001010001",
+            "license_number": "BG-100001",
+            "gender": "male",
             "name": "كابتن قيد التدقيق",
             "phone": pending_phone,
             "vehicle_category_id": 1,
@@ -141,7 +148,12 @@ def test_kyc_gate_and_gps_required_for_captain_online() -> None:
             "year": 2022,
             "color": "فضي",
             "plate_number": "77889 أ",
-            "documents": {"license": "doc.jpg"},
+            "documents": {
+                "national_id": "data:image/png;base64,iVBORw0KGgo=",
+                "driver_license": "data:image/png;base64,iVBORw0KGgo=",
+                "vehicle_registration": "data:image/png;base64,iVBORw0KGgo=",
+                "profile_photo": "data:image/png;base64,iVBORw0KGgo=",
+            },
         },
     )
     assert s_reg in (200, 201), b_reg

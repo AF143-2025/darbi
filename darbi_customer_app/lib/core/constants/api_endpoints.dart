@@ -19,8 +19,8 @@ class ApiEndpoints {
   static const String mapsRoute = '$baseUrl/maps/route';
 
   // Real-time SSE Stream
-  static String eventsStream(String token) =>
-      '$baseUrl/events/stream?token=${Uri.encodeQueryComponent(token)}';
+  // Auth is sent via the Authorization header; never put tokens in URLs.
+  static const String eventsStream = '$baseUrl/events/stream';
 
   // Auth & Profile
   static const String requestOtp = '$baseUrl/customer/auth/request-otp';

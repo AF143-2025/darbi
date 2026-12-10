@@ -69,6 +69,7 @@ class EventBroker:
             }
             frame = f"id: {ev_id}\nevent: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
             target = {
+                "event": event_name,
                 "broadcast_all": broadcast_all,
                 "user_ids": set(user_ids or []),
                 "roles": set(roles or []),
@@ -85,7 +86,14 @@ class EventBroker:
     def _matches(sub: Subscriber, target: dict[str, Any]) -> bool:
         if target["broadcast_all"]:
             return True
-        if sub.role in ("admin", "dispatcher"):
+        if sub.role == "admin":
+            return True
+        # Dispatchers receive operational events plus anything explicitly
+        # addressed to their role/user -- not private wallet/chat/KYC data.
+        if sub.role == "dispatcher" and target.get("event") in (
+            "trip.created", "trip.updated", "trip.cancelled", "trip.no_driver",
+            "captain.status", "captain.location", "surge.updated", "pricing.updated",
+        ):
             return True
         if sub.role in target["roles"]:
             return True

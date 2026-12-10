@@ -42,7 +42,7 @@ def _http_get_json(url: str, timeout: float = 4.5, headers: dict[str, str] | Non
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return json.loads(resp.read(2_000_000).decode("utf-8"))
 
 
 def _http_post_json(url: str, payload: dict[str, Any], timeout: float = 5.0, headers: dict[str, str] | None = None) -> Any:
@@ -59,7 +59,7 @@ def _http_post_json(url: str, payload: dict[str, Any], timeout: float = 5.0, hea
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return json.loads(resp.read(2_000_000).decode("utf-8"))
 
 
 def _cache_get(conn: sqlite3.Connection, cache_key: str) -> Any | None:
@@ -83,6 +83,10 @@ def _cache_set(conn: sqlite3.Connection, cache_key: str, kind: str, payload: Any
         VALUES (?, ?, ?, ?, ?)
     """
     params = (cache_key, kind, json.dumps(payload, ensure_ascii=False), expires, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    try:
+        conn.execute("DELETE FROM maps_cache WHERE expires_at < ?", (now.strftime("%Y-%m-%dT%H:%M:%SZ"),))
+    except Exception:
+        pass
     try:
         if getattr(conn, "in_transaction", False):
             # Never nest BEGIN IMMEDIATE inside an active transaction (avoids SQLite OperationalError + outer ROLLBACK)
@@ -200,9 +204,8 @@ def search_places(conn: sqlite3.Connection, query: str, lat: float | None = None
         for item in BAGHDAD_FALLBACK_PLACES:
             if ql in item["title"].lower() or ql in item["address"].lower():
                 results.append(dict(item))
-        if not results:
-            results = [dict(p) for p in BAGHDAD_FALLBACK_PLACES[:4]]
-        source = "local_baghdad_fallback"
+        # Never present unrelated places as search results.
+        source = "local_baghdad_fallback" if results else "none"
 
     out = {"results": results, "source": source}
     if source != "local_baghdad_fallback":
@@ -261,7 +264,7 @@ def reverse_geocode(conn: sqlite3.Connection, lat: float, lng: float) -> dict[st
             key=lambda p: haversine_km(lat, lng, p["lat"], p["lng"]),
         )
         dist = haversine_km(lat, lng, nearest["lat"], nearest["lng"])
-        address = f"قرب {nearest['title']}" if dist < 3.0 else f"بغداد ({lat:.4f}, {lng:.4f})"
+        address = f"قرب {nearest['title']}" if dist < 3.0 else f"({lat:.4f}, {lng:.4f})"
         source = "coordinate_fallback"
 
     out = {"lat": lat, "lng": lng, "address": address, "source": source}

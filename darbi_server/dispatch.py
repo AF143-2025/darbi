@@ -42,10 +42,11 @@ def find_nearby_captains(
 
     rows = conn.execute(
         """
-        SELECT c.*, u.status AS user_status, cv.vehicle_category_id
+        SELECT c.*, u.status AS user_status, cv.vehicle_category_id, vc.code AS category_code
         FROM captains c
         JOIN users u ON u.id = c.user_id
         JOIN captain_vehicles cv ON cv.captain_id = c.id AND cv.is_active = 1
+        JOIN vehicle_categories vc ON vc.id = cv.vehicle_category_id
         WHERE c.is_online = 1
           AND c.is_active = 1
           AND c.verification_status = 'approved'
@@ -65,8 +66,10 @@ def find_nearby_captains(
         cap_id = int(r["id"])
         if cap_id in busy:
             continue
+        if r["category_code"] == "women" and r["gender"] != "female":
+            continue
         loc_dt = parse_iso(r["last_location_at"])
-        if loc_dt and loc_dt < cutoff:
+        if not loc_dt or loc_dt < cutoff:
             continue
 
         dist = haversine_km(pickup_lat, pickup_lng, float(r["current_lat"]), float(r["current_lng"]))
@@ -93,7 +96,14 @@ def find_nearby_captains(
         candidates.append(item)
 
     candidates.sort(key=lambda x: x["distance_km"])
-    return candidates[:limit]
+    seen: set[int] = set()
+    unique: list[dict[str, Any]] = []
+    for cand in candidates:
+        if int(cand["id"]) in seen:
+            continue
+        seen.add(int(cand["id"]))
+        unique.append(cand)
+    return unique[:limit]
 
 
 def sweep_expired_pending_trips_once(db_path: str | None = None) -> list[int]:
@@ -123,6 +133,18 @@ def sweep_expired_pending_trips_once(db_path: str | None = None) -> list[int]:
                 )
                 if cur.rowcount > 0:
                     expired_ids.append(trip_id)
+                    full = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
+                    if full["wallet_hold_amount"] and float(full["wallet_hold_amount"]) > 0:
+                        from .pricing import wallet_credit
+                        wallet_credit(conn, cust_id, float(full["wallet_hold_amount"]), "refund",
+                                      "استرداد حجز أجرة رحلة لم يُعثر لها على كابتن",
+                                      "Wallet hold refund: no driver found", str(trip_id))
+                        conn.execute("UPDATE trips SET wallet_hold_amount = 0 WHERE id = ?", (trip_id,))
+                    if full["coupon_code"]:
+                        conn.execute(
+                            "UPDATE coupons SET uses_count = MAX(0, uses_count - 1) WHERE UPPER(code) = UPPER(?)",
+                            (full["coupon_code"],),
+                        )
                     row = conn.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
                     trip_payload = format_trip(conn, row)
                     trips_to_emit.append((cust_id, trip_payload))
@@ -151,7 +173,8 @@ def start_timeout_sweeper(stop_event: threading.Event, db_path: str | None = Non
             try:
                 sweep_expired_pending_trips_once(db_path)
             except Exception:
-                pass
+                import logging
+                logging.getLogger("darbi.sweeper").exception("trip timeout sweep failed")
 
     t = threading.Thread(target=_loop, name="darbi-trip-sweeper", daemon=True)
     t.start()

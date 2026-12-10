@@ -156,7 +156,7 @@ class DarbiCompleteDatabaseSeeder extends Seeder
             [
                 'name' => 'المدير العام | دَرْبي',
                 'phone' => '+9647800000001',
-                'password' => Hash::make('darbi2026'),
+                'password' => Hash::make(env('DARBI_ADMIN_PASSWORD', 'darbi2026')), // dev only; set env in production
                 'role' => 'admin',
                 'status' => 'active',
                 'locale' => 'ar',

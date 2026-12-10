@@ -53,8 +53,8 @@ def handle_trip_messages(conn: sqlite3.Connection, headers: Any, trip_id: int, m
         ).fetchall()
         return ok([dict(r) for r in rows])
 
-    if trip["status"] in ("cancelled", "no_driver_found"):
-        raise ApiError(400, "لا يمكن إرسال رسائل لرحلة ملغاة")
+    if trip["status"] in ("cancelled", "no_driver_found", "payment_confirmed"):
+        raise ApiError(400, "لا يمكن إرسال رسائل لهذه الرحلة بعد انتهائها")
 
     text = str(body.get("message", "")).strip()
     if not text:
@@ -93,8 +93,10 @@ def handle_notifications_list(conn: sqlite3.Connection, headers: Any) -> tuple[i
         except Exception:
             d["data"] = {}
         items.append(d)
-    unread = sum(1 for i in items if not i["read_at"])
-    return ok({"items": items, "unread_count": unread})
+    unread = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND read_at IS NULL", (user["id"],)
+    ).fetchone()["cnt"]
+    return ok({"items": items, "unread_count": int(unread)})
 
 
 def handle_notifications_read(conn: sqlite3.Connection, headers: Any, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -111,7 +113,7 @@ def handle_notifications_read(conn: sqlite3.Connection, headers: Any, body: dict
 
 
 def handle_maps_search(conn: sqlite3.Connection, query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
-    q = (query.get("q") or [""])[0]
+    q = (query.get("q") or [""])[0][:120]
     lat_s = (query.get("lat") or [None])[0]
     lng_s = (query.get("lng") or [None])[0]
     lat = parse_positive_float(lat_s, "خط العرض", -90.0, 90.0) if lat_s else None

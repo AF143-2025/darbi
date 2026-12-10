@@ -13,6 +13,7 @@ import sqlite3
 import urllib.parse
 from typing import Any
 
+from .config import is_production
 from .security import resolve_token_user
 
 _SAFE_DATA_URI_RE = re.compile(
@@ -56,7 +57,7 @@ def extract_bearer_token(headers: dict[str, str] | Any, query: dict[str, list[st
     auth = headers.get("Authorization") or headers.get("authorization") or ""
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    if allow_query_token and os.environ.get("DARBI_ALLOW_LEGACY_SSE_TOKEN", "1") == "1":
+    if allow_query_token and os.environ.get("DARBI_ALLOW_LEGACY_SSE_TOKEN", "0" if is_production() else "1") == "1":
         if query and "token" in query and query["token"]:
             return query["token"][0].strip()
     return None
@@ -85,6 +86,8 @@ def require_captain(conn: sqlite3.Connection, user: dict[str, Any], require_appr
 
 
 def validate_lat_lng(lat: Any, lng: Any, label: str = "location") -> tuple[float, float]:
+    if isinstance(lat, bool) or isinstance(lng, bool):
+        raise ApiError(422, f"إحداثيات {label} غير صالحة")
     try:
         lat_f = float(lat)
         lng_f = float(lng)
