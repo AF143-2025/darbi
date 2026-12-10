@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../constants/app_colors.dart';
 
 class DarbiButton extends StatelessWidget {
@@ -57,7 +57,7 @@ class DarbiButton extends StatelessWidget {
         boxShadow: onPressed != null && !isLoading
             ? [
                 BoxShadow(
-                  color: (backgroundColor ?? AppColors.primaryGold).withOpacity(0.35),
+                  color: (backgroundColor ?? AppColors.primaryGold).withValues(alpha: 0.35),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 )

@@ -3,9 +3,8 @@ import '../../../core/models/user_model.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 
-final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier();
-});
+final authProvider =
+    NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
 
 class AuthState {
   final bool isLoading;
@@ -49,14 +48,16 @@ class AuthState {
   }
 }
 
-class AuthNotifier extends StateNotifier<AuthState> {
+class AuthNotifier extends Notifier<AuthState> {
   final ApiClient _apiClient = ApiClient();
 
-  AuthNotifier() : super(const AuthState()) {
+  @override
+  AuthState build() {
     _apiClient.onUnauthorized = () {
       state = const AuthState(isInitialized: true, isAuthenticated: false);
     };
-    checkAuth();
+    Future.microtask(checkAuth);
+    return const AuthState();
   }
 
   Future<void> checkAuth() async {

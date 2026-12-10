@@ -240,12 +240,12 @@ def handle_captain_status(conn: sqlite3.Connection, headers: Any, body: dict[str
 
     lat = body.get("lat")
     lng = body.get("lng")
+    if lat is not None or lng is not None:
+        lat, lng = validate_lat_lng(lat, lng, "موقع الكابتن")
     if is_online:
         if cap["verification_status"] != "approved":
             raise ApiError(403, "لا يمكن الاتصال بالشبكة قبل موافقة الإدارة على وثائق التوثيق (KYC)", code="KYC_NOT_APPROVED")
-        if lat is not None and lng is not None:
-            lat, lng = validate_lat_lng(lat, lng, "موقع الكابتن")
-        elif cap["current_lat"] is None or cap["current_lng"] is None:
+        if lat is None and (cap["current_lat"] is None or cap["current_lng"] is None):
             raise ApiError(422, "يرجى تفعيل صلاحية الموقع GPS قبل الاتصال بالشبكة", code="GPS_REQUIRED")
 
     if not is_online and cap_id in get_busy_captain_ids(conn):
@@ -471,7 +471,7 @@ def handle_captain_update_status(conn: sqlite3.Connection, headers: Any, trip_id
 
     lat = body.get("lat") if body.get("lat") is not None else body.get("current_lat")
     lng = body.get("lng") if body.get("lng") is not None else body.get("current_lng")
-    if lat is not None and lng is not None:
+    if lat is not None or lng is not None:
         lat, lng = validate_lat_lng(lat, lng, "الموقع")
 
     passenger_rating = body.get("passenger_rating")

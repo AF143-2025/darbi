@@ -8,7 +8,7 @@ from typing import Any
 
 from ..db import write_tx
 from ..events import BROKER
-from ..http_utils import ApiError, ok, parse_int, parse_positive_float, require_auth, validate_lat_lng
+from ..http_utils import ApiError, ok, parse_int, require_auth, validate_lat_lng
 from ..maps import compute_route, reverse_geocode, search_places
 from ..security import utc_now_iso
 
@@ -116,8 +116,10 @@ def handle_maps_search(conn: sqlite3.Connection, query: dict[str, list[str]]) ->
     q = (query.get("q") or [""])[0][:120]
     lat_s = (query.get("lat") or [None])[0]
     lng_s = (query.get("lng") or [None])[0]
-    lat = parse_positive_float(lat_s, "خط العرض", -90.0, 90.0) if lat_s else None
-    lng = parse_positive_float(lng_s, "خط الطول", -180.0, 180.0) if lng_s else None
+    # Optional global bias point: both coordinates or neither.
+    lat = lng = None
+    if lat_s not in (None, "") or lng_s not in (None, ""):
+        lat, lng = validate_lat_lng(lat_s, lng_s, "البحث")
     return ok(search_places(conn, q, lat, lng))
 
 

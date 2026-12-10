@@ -1,6 +1,6 @@
 # DARBI | دَرْبي
 
-منصة نقل عراقية (تكسي + توصيل طرود + طعام/سوق) بزبون وكابتن وإدارة،
+منصة نقل عالمية (تكسي + توصيل طرود + طعام/سوق) — الخريطة ومنطقة الخدمة عالميتان افتراضياً بزبون وكابتن وإدارة،
 مصممة لتجربة قريبة من Baly/Careem: طلب رحلة، تسعير خادمي، توزيع على
 الكباتن القريبين، تتبع فوري، محفظة، تقييم، شكاوى، ولوحة عمليات.
 
@@ -35,7 +35,7 @@ python3 -m darbi_server --host 127.0.0.1 --port 8085
 python3 -m venv /tmp/darbi-venv && /tmp/darbi-venv/bin/pip install pytest
 /tmp/darbi-venv/bin/pytest tests/test_web_frontend_static.py \
   tests/test_api_contracts.py tests/test_concurrency_and_maps.py \
-  tests/test_launch_hardening.py -q
+  tests/test_launch_hardening.py tests/test_global_map.py -q
 ```
 
 الاختبارات تبدأ خادماً معزولاً وقاعدة مؤقتة تلقائياً إن لم يكن خادم يعمل،
@@ -47,6 +47,21 @@ python3 -m venv /tmp/darbi-venv && /tmp/darbi-venv/bin/pip install pytest
 ```bash
 cd darbi_customer_app && flutter pub get && flutter analyze && flutter test
 ```
+
+## الخريطة العالمية ومنطقة الخدمة
+
+- الإحداثيات تُتحقق عالمياً: `lat` بين ‎-90..90 و`lng` بين ‎-180..180
+  (تُرفض القيم غير الرقمية وNaN/infinity)، دون أي قيد بلد افتراضياً.
+- `DARBI_SERVICE_AREA=global` (الافتراضي): طلبات التكسي/الطعام/الطرود
+  مقبولة في أي مكان بالعالم. لتقييد الإطلاق بمنطقة واحدة:
+  `DARBI_SERVICE_AREA=bbox:min_lat,min_lng,max_lat,max_lng`
+  (مثال العراق: `bbox:29.0,38.8,37.5,48.6`)؛ عندها تُرفض الطلبات خارج
+  الصندوق بـ`422 OUTSIDE_SERVICE_AREA`. قيمة خاطئة تمنع إقلاع الخادم.
+- بحث الأماكن والترميز العكسي والمسارات عالمية (Google Places/Routes عند
+  توفر `GOOGLE_MAPS_API_KEY`، وإلا Nominatim/Photon/OSRM) مع انحياز اختياري
+  لموقع المتصل فقط. `DARBI_MAP_COUNTRY_CODES` (فارغ افتراضياً = عالمي)
+  يقيّد البحث بدول محددة إن أراد المشغّل، و`DARBI_MAP_LANGUAGE` لغة النتائج.
+- `GET /api/v1/config/public` يعرض `service_area` الحالي للواجهات.
 
 ## الإنتاج
 

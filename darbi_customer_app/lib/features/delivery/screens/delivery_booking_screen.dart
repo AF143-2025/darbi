@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -337,7 +337,7 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
                       ),
                       Switch(
                         value: _isFragile,
-                        activeColor: AppColors.primaryGold,
+                        activeThumbColor: AppColors.primaryGold,
                         onChanged: (val) {
                           setState(() => _isFragile = val);
                           unawaited(_fetchEstimate());
@@ -365,25 +365,32 @@ class _DeliveryBookingScreenState extends ConsumerState<DeliveryBookingScreen> {
                           fontSize: 13,
                         ),
                       ),
-                      RadioListTile<String>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: 'cash_delivery',
+                      RadioGroup<String>(
                         groupValue: _paymentMethod,
-                        activeColor: AppColors.primaryGold,
-                        title: Text(context.tr('pay_cash'),
-                            style: const TextStyle(color: Colors.white, fontSize: 13)),
-                        onChanged: (v) => setState(() => _paymentMethod = v!),
-                      ),
-                      RadioListTile<String>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: 'wallet',
-                        groupValue: _paymentMethod,
-                        activeColor: AppColors.primaryGold,
-                        title: Text(context.tr('pay_wallet'),
-                            style: const TextStyle(color: Colors.white, fontSize: 13)),
-                        onChanged: (v) => setState(() => _paymentMethod = v!),
+                        onChanged: (v) =>
+                            setState(() => _paymentMethod = v ?? _paymentMethod),
+                        child: Column(
+                          children: [
+                            RadioListTile<String>(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: 'cash_delivery',
+                              activeColor: AppColors.primaryGold,
+                              title: Text(context.tr('pay_cash'),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13)),
+                            ),
+                            RadioListTile<String>(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: 'wallet',
+                              activeColor: AppColors.primaryGold,
+                              title: Text(context.tr('pay_wallet'),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13)),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

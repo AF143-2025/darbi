@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/shop_model.dart';
@@ -203,7 +203,7 @@ class _FoodHomeScreenState extends State<FoodHomeScreen> {
                                               height: 140,
                                               width: double.infinity,
                                               fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) => Container(
+                                              errorBuilder: (_, _, _) => Container(
                                                 height: 100,
                                                 color: AppColors.charcoalBorder,
                                                 child: const Center(

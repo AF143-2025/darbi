@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#171717">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="darbi-icon.svg">
+  <meta name="description" content="DARBI Admin — live operations console for the worldwide fleet.">
   <title>دَرْبي أدمن | DARBI ADMIN - لوحة التحكم والعمليات المركزية</title>
 
   <!-- Google Fonts: Cairo + Plus Jakarta Sans -->
@@ -13,6 +17,8 @@
   <!-- Leaflet Maps CSS & JS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <link rel="stylesheet" href="darbi-theme.css">
+  <script src="darbi-map.js"></script>
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -26,7 +32,7 @@
               brandDarker: '#101010',
               brandGold: '#E9B832',
               brandGoldLight: '#F5CE66',
-              brandGoldDark: '#D97706',
+              brandGoldDark: '#92400E',
               brandGreen: '#10B981',
               brandRed: '#EF4444',
               brandBlue: '#2563EB'
@@ -560,7 +566,7 @@
             <div class="lg:col-span-2 bg-white border border-gray-200 rounded-3xl p-5 shadow-2xs space-y-4">
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <div>
-                  <h3 class="text-sm font-black text-[#171717]" data-i18n="live_map_title">خريطة العمليات الحية • بغداد</h3>
+                  <h3 class="text-sm font-black text-[#171717]" data-i18n="live_map_title">خريطة العمليات الحية • العالم</h3>
                   <p class="text-[11px] text-gray-500" data-i18n="live_map_subtitle">مواقع الكباتن المتصلين والرحلات النشطة من قاعدة البيانات لحظياً</p>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap text-xs">
@@ -574,18 +580,25 @@
                       <polyline points="2 17 12 22 22 17"/>
                       <polyline points="2 12 12 17 22 12"/>
                     </svg>
-                    <span data-i18n="toggle_satellite">قمر صناعي / شوارع</span>
+                    <span data-i18n="toggle_satellite">طبقة الخريطة</span>
                   </button>
                   <button type="button" onclick="recenterMap('overview')" class="bg-[#171717] hover:bg-[#262626] text-white px-3 py-1 rounded-xl font-bold transition-all inline-flex items-center gap-1.5">
                     <svg class="w-3.5 h-3.5 text-brandGold shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"/>
                       <circle cx="12" cy="12" r="3"/>
                     </svg>
-                    <span data-i18n="recenter_baghdad">بغداد</span>
+                    <span data-i18n="recenter_baghdad">توسيط الأسطول</span>
                   </button>
                 </div>
               </div>
 
+              <div class="relative">
+                <label for="overview-place-search" class="sr-only">ابحث عن مكان في أي مكان بالعالم</label>
+                <input type="search" id="overview-place-search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="overview-place-results" aria-autocomplete="list"
+                  oninput="onAdminPlaceSearchInput(this.value)" placeholder="ابحث عن مدينة أو مكان في أي مكان بالعالم…"
+                  class="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-gray-900 outline-none focus:border-brandGold">
+                <div id="overview-place-results" role="listbox" class="hidden absolute inset-x-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100"></div>
+              </div>
               <div class="relative h-72 sm:h-80 md:h-[380px] rounded-2xl bg-gray-100 overflow-hidden border border-gray-200">
                 <div id="overview-leaflet-map" class="w-full h-full"></div>
                 <div id="overview-map-tile-badge" class="hidden absolute top-3 left-3 z-20 bg-[#171717]/90 text-brandGoldLight px-2.5 py-1 rounded-lg border border-brandGold/40 text-[10px] font-black shadow-xs">OSM</div>
@@ -652,14 +665,14 @@
                       <polyline points="2 17 12 22 22 17"/>
                       <polyline points="2 12 12 17 22 12"/>
                     </svg>
-                    <span data-i18n="toggle_satellite">قمر صناعي / شوارع</span>
+                    <span data-i18n="toggle_satellite">طبقة الخريطة</span>
                   </button>
                   <button type="button" onclick="recenterMap('dispatch')" class="bg-[#171717] hover:bg-[#262626] text-white px-3 py-1 rounded-xl font-bold inline-flex items-center gap-1.5">
                     <svg class="w-3.5 h-3.5 text-brandGold shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"/>
                       <circle cx="12" cy="12" r="3"/>
                     </svg>
-                    <span data-i18n="recenter_baghdad">بغداد</span>
+                    <span data-i18n="recenter_baghdad">توسيط الأسطول</span>
                   </button>
                 </div>
               </div>
@@ -1676,7 +1689,7 @@
           demo_divider: 'أو عبر الوضع التجريبي',
           quick_demo_admin_btn: 'دخول تجريبي سريع (الإدارة)',
           quick_demo_admin_hint: 'مفعل لأن وضع الاختبار (Sandbox) نشط في إعدادات الخادم',
-          header_subtitle: 'إدارة منظومة النقل الذكي المركزية • العراق',
+          header_subtitle: 'إدارة منظومة النقل الذكي المركزية • حول العالم',
           link_customer_app: '📱 تطبيق الزبون',
           link_captain_app: '🚕 تطبيق الكابتن',
           health_checking: 'جاري فحص الخادم...',
@@ -1706,11 +1719,11 @@
           kpi_completed_cancelled: 'مكتملة / ملغاة',
           kpi_online_captains: 'كباتن متصلون الآن',
           kpi_customers: 'الزبائن المسجلون',
-          live_map_title: 'خريطة العمليات الحية • بغداد',
+          live_map_title: 'خريطة العمليات الحية • العالم',
           live_map_subtitle: 'مواقع الكباتن المتصلين والرحلات النشطة من قاعدة البيانات لحظياً',
           show_offline_captains: 'إظهار غير المتصلين',
-          toggle_satellite: 'قمر صناعي / شوارع',
-          recenter_baghdad: 'بغداد',
+          toggle_satellite: 'طبقة الخريطة',
+          recenter_baghdad: 'توسيط الأسطول',
           live_feed_title: 'سجل الأحداث اللحظية (SSE)',
           clear: 'مسح',
           feed_waiting: 'بانتظار الأحداث المباشرة من الخادم...',
@@ -1759,7 +1772,7 @@
           audit_subtitle: 'توثيق غير قابل للتعديل لكل قرار إداري (KYC، محفظة، تسعير، إسناد، إلغاء)'
         },
         en: {
-          login_subtitle: 'Central Operations & Fleet Console for DARBI Iraq',
+          login_subtitle: 'Central Operations & Fleet Console for DARBI, worldwide',
           login_email_label: 'Admin Email:',
           login_password_label: 'Password:',
           remember_device: 'Keep session on this browser',
@@ -1768,7 +1781,7 @@
           demo_divider: 'Or via Sandbox Mode',
           quick_demo_admin_btn: 'Quick Demo Admin Login',
           quick_demo_admin_hint: 'Visible because Sandbox Mode is enabled in server settings',
-          header_subtitle: 'Unified Smart Mobility Operations • Iraq',
+          header_subtitle: 'Unified Smart Mobility Operations • Worldwide',
           link_customer_app: '📱 Customer App',
           link_captain_app: '🚕 Captain App',
           health_checking: 'Checking server...',
@@ -1798,11 +1811,11 @@
           kpi_completed_cancelled: 'Completed / Cancelled',
           kpi_online_captains: 'Online Captains',
           kpi_customers: 'Registered Customers',
-          live_map_title: 'Live Operations Map • Baghdad',
+          live_map_title: 'Live Operations Map • Worldwide',
           live_map_subtitle: 'Real-time online captains and active trips from central database',
           show_offline_captains: 'Show Offline',
-          toggle_satellite: 'Satellite / Street',
-          recenter_baghdad: 'Baghdad',
+          toggle_satellite: 'Map layer',
+          recenter_baghdad: 'Fit fleet',
           live_feed_title: 'Real-Time SSE Event Feed',
           clear: 'Clear',
           feed_waiting: 'Waiting for live server events...',
@@ -2482,61 +2495,53 @@
 
       // ================= LEAFLET LIVE MAPS (OVERVIEW & DISPATCH) =================
       const maps = {
-        overview: { instance: null, tileLayer: null, markersLayer: null, mode: 'm', usingFallback: false },
-        dispatch: { instance: null, tileLayer: null, markersLayer: null, mode: 'm', usingFallback: false }
+        overview: { instance: null, tileLayer: null, markersLayer: null, mode: 'light', searchMarker: null },
+        dispatch: { instance: null, tileLayer: null, markersLayer: null, mode: 'light', searchMarker: null }
       };
 
       function attachTileLayer(mapKey) {
         const m = maps[mapKey];
-        if (!m || !m.instance || !window.L) return;
-        if (m.tileLayer) {
-          m.instance.removeLayer(m.tileLayer);
-        }
-        m.usingFallback = false;
+        if (!m || !m.instance || !window.L || !window.DarbiMap) return;
+        if (m.tileLayer) m.instance.removeLayer(m.tileLayer);
         const badge = document.getElementById(mapKey + '-map-tile-badge');
         if (badge) badge.classList.add('hidden');
-
-        let errorCount = 0;
-        const googleUrl = `https://mt{s}.google.com/vt/lyrs=${m.mode}&x={x}&y={y}&z={z}`;
-        const layer = L.tileLayer(googleUrl, {
-          subdomains: ['0', '1', '2', '3'],
-          maxZoom: 20,
-          attribution: 'DARBI Live Ops'
-        });
-
-        layer.on('tileerror', () => {
-          errorCount++;
-          if (errorCount >= 3 && !m.usingFallback) {
-            m.usingFallback = true;
-            m.instance.removeLayer(layer);
-            m.tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 19,
-              attribution: '© OpenStreetMap'
-            }).addTo(m.instance);
-            if (badge) badge.classList.remove('hidden');
-          }
-        });
-
-        m.tileLayer = layer.addTo(m.instance);
+        m.tileLayer = DarbiMap.createTileLayer(m.mode, {
+          onFallback: (fallback) => {
+            m.tileLayer = fallback;
+            if (badge) { badge.textContent = 'OSM'; badge.classList.remove('hidden'); }
+            DarbiMap.showNotice(document.getElementById(mapKey + '-leaflet-map'),
+              state.locale === 'en' ? 'Map layer unavailable — switched to OpenStreetMap.' : 'تعذر تحميل طبقة الخريطة، تم التبديل إلى OpenStreetMap.');
+          },
+          onUnavailable: () => DarbiMap.showNotice(document.getElementById(mapKey + '-leaflet-map'),
+            state.locale === 'en' ? 'Map tiles unavailable. Fleet data still updates.' : 'تعذر تحميل بلاطات الخريطة. تبقى بيانات الأسطول تتحدث.')
+        }).addTo(m.instance);
       }
 
       function initOrSyncMap(mapKey) {
         const elId = mapKey + '-leaflet-map';
         const container = document.getElementById(elId);
         if (!container) return;
-
-        if (!window.L) {
-          container.innerHTML = '<div class="h-full flex items-center justify-center text-xs font-bold text-gray-500 p-4">تعذر تحميل مكتبة الخرائط (Leaflet)</div>';
+        if (!window.L || !window.DarbiMap) {
+          DarbiMap?.showUnavailable(container);
           return;
         }
-
         const m = maps[mapKey];
         if (!m.instance) {
-          m.instance = L.map(elId, { zoomControl: true }).setView([33.3152, 44.3661], 12);
+          m.instance = DarbiMap.createMap(elId, {
+            center: DarbiMap.CONFIG.worldCenter,
+            zoom: DarbiMap.CONFIG.worldZoom,
+            zoomPosition: 'bottomleft'
+          });
           attachTileLayer(mapKey);
           m.markersLayer = L.layerGroup().addTo(m.instance);
+          DarbiMap.addLocateControl(m.instance, {
+            position: 'bottomright',
+            title: state.locale === 'en' ? 'My location' : 'موقعي',
+            onError: () => showToast(state.locale === 'en' ? 'Location unavailable' : 'تعذر تحديد الموقع', 'warning')
+          });
+          // First data sync frames the actual fleet, wherever it is.
+          setTimeout(() => window.recenterMap(mapKey), 400);
         }
-
         requestAnimationFrame(() => {
           setTimeout(() => {
             if (m.instance) m.instance.invalidateSize();
@@ -2548,15 +2553,82 @@
       window.toggleMapTileLayer = function (mapKey) {
         const m = maps[mapKey];
         if (!m) return;
-        m.mode = m.mode === 'm' ? 'y' : 'm';
+        m.mode = DarbiMap.nextMode(m.mode);
         attachTileLayer(mapKey);
       };
 
+      /* Frame every captain/trip currently known; world view when empty. */
       window.recenterMap = function (mapKey) {
         const m = maps[mapKey];
-        if (m && m.instance) {
-          m.instance.setView([33.3152, 44.3661], 12);
+        if (!m || !m.instance) return;
+        const pts = [];
+        (state.captains || []).forEach(c => {
+          if (DarbiMap.isValidLatLng(c.current_lat, c.current_lng)) pts.push([Number(c.current_lat), Number(c.current_lng)]);
+        });
+        (state.trips || []).forEach(tr => {
+          if (DarbiMap.isValidLatLng(tr.pickup_lat, tr.pickup_lng)) pts.push([Number(tr.pickup_lat), Number(tr.pickup_lng)]);
+          if (DarbiMap.isValidLatLng(tr.dropoff_lat, tr.dropoff_lng)) pts.push([Number(tr.dropoff_lat), Number(tr.dropoff_lng)]);
+        });
+        if (pts.length) DarbiMap.fitPoints(m.instance, pts, { singleZoom: 13, maxZoom: 14 });
+        else m.instance.flyTo(DarbiMap.CONFIG.worldCenter, DarbiMap.CONFIG.worldZoom, { duration: 0.7 });
+      };
+
+      let _adminPlaceSeq = 0;
+      window.onAdminPlaceSearchInput = function (query) {
+        const box = document.getElementById('overview-place-results');
+        const input = document.getElementById('overview-place-search');
+        const seq = ++_adminPlaceSeq;
+        clearTimeout(window._adminPlaceTimer);
+        if (!query || query.trim().length < 2) {
+          box?.classList.add('hidden');
+          input?.setAttribute('aria-expanded', 'false');
+          return;
         }
+        box.innerHTML = `<div class="darbi-search-state" role="status">${escapeHtml(state.locale === 'en' ? 'Searching worldwide…' : 'جاري البحث في كل العالم…')}</div>`;
+        box.classList.remove('hidden');
+        input?.setAttribute('aria-expanded', 'true');
+        window._adminPlaceTimer = setTimeout(async () => {
+          let items = [], failed = false;
+          try {
+            const center = maps.overview.instance?.getCenter();
+            const bias = center && maps.overview.instance.getZoom() >= 6 ? `&lat=${center.lat}&lng=${center.lng}` : '';
+            const json = await apiFetch(`/maps/search?q=${encodeURIComponent(query.trim())}${bias}`);
+            items = (Array.isArray(json.data) ? json.data : (json.data?.results || []))
+              .filter(item => DarbiMap.isValidLatLng(item.lat, item.lng ?? item.lon));
+          } catch (_) { failed = true; }
+          if (seq !== _adminPlaceSeq) return;
+          if (failed || !items.length) {
+            box.innerHTML = `<div class="darbi-search-state" role="alert">${escapeHtml(state.locale === 'en'
+              ? (failed ? 'Search unavailable right now — try again.' : 'No matching places anywhere')
+              : (failed ? 'تعذر البحث حالياً — حاول مجدداً.' : 'لا توجد نتائج مطابقة في أي مكان'))}</div>`;
+            return;
+          }
+          box.innerHTML = items.map((item, idx) => {
+            const name = item.title || item.name || item.display_name || item.address || '';
+            const sub = item.address && item.address !== name ? item.address : '';
+            return `<button type="button" role="option" aria-selected="false" data-idx="${idx}" class="w-full text-start p-3 hover:bg-amber-50 text-xs transition-colors">
+              <span class="font-black text-gray-900 block truncate">📍 ${escapeHtml(name)}</span>
+              ${sub ? `<span class="text-[10px] text-gray-500 block truncate">${escapeHtml(sub)}</span>` : ''}
+            </button>`;
+          }).join('');
+          box.querySelectorAll('button').forEach(btn => {
+            btn.onclick = () => {
+              const picked = items[Number(btn.getAttribute('data-idx'))];
+              const ll = [Number(picked.lat), Number(picked.lng ?? picked.lon)];
+              const label = picked.address || picked.display_name || picked.title || picked.name || '';
+              initOrSyncMap('overview');
+              const m = maps.overview;
+              if (m.instance) {
+                if (m.searchMarker) m.instance.removeLayer(m.searchMarker);
+                m.searchMarker = L.marker(ll, { icon: DarbiMap.pinIcon('place', '◎') })
+                  .addTo(m.instance).bindPopup(escapeHtml(label)).openPopup();
+                m.instance.flyTo(ll, 13, { duration: 0.9 });
+              }
+              box.classList.add('hidden');
+              input?.setAttribute('aria-expanded', 'false');
+            };
+          });
+        }, 350);
       };
 
       function syncAllMaps() {
@@ -2577,7 +2649,7 @@
           const lat = Number(z.center_lat);
           const lng = Number(z.center_lng);
           const surge = Number(z.surge_multiplier || 1);
-          if (lat && lng && surge > 1) {
+          if (DarbiMap.isValidLatLng(lat, lng) && surge > 1) {
             L.circle([lat, lng], {
               radius: Number(z.radius_km || 2.5) * 1000,
               color: '#D97706',
@@ -2594,17 +2666,12 @@
           if (!c.is_online && !showOffline) return;
           const lat = Number(c.current_lat);
           const lng = Number(c.current_lng);
-          if (!lat || !lng) return;
+          if (!DarbiMap.isValidLatLng(lat, lng)) return;
 
           const busy = c.is_busy || state.trips.some(tr => Number(tr.captain_id) === Number(c.id) && ['accepted', 'arriving', 'arrived', 'waiting', 'in_progress'].includes(tr.status));
           const bg = !c.is_online ? '#64748B' : busy ? '#D97706' : '#10B981';
 
-          const icon = L.divIcon({
-            className: '',
-            html: `<div class="darbi-map-pin" style="width:28px;height:28px;background:${bg};font-size:13px;">🚕</div>`,
-            iconSize: [28, 28],
-            iconAnchor: [14, 14]
-          });
+          const icon = DarbiMap.captainIcon(c.heading, { size: 34 });
 
           const popup = `
             <div style="min-width:170px;font-size:12px;">
@@ -2626,16 +2693,10 @@
           const pLng = Number(tr.pickup_lng);
           const dLat = Number(tr.dropoff_lat);
           const dLng = Number(tr.dropoff_lng);
-          if (!pLat || !pLng) return;
+          if (!DarbiMap.isValidLatLng(pLat, pLng)) return;
 
           const isPending = tr.status === 'pending';
-          const pinColor = isPending ? '#EF4444' : '#2563EB';
-          const icon = L.divIcon({
-            className: '',
-            html: `<div class="darbi-map-pin ${isPending ? 'pulse-glow' : ''}" style="width:26px;height:26px;background:${pinColor};font-size:11px;">${isPending ? '!' : '📍'}</div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
-          });
+          const icon = DarbiMap.pinIcon(isPending ? 'pending' : 'pickup', isPending ? '!' : 'A', { size: 30, pulse: isPending });
 
           const popupHtml = `
             <div style="min-width:185px;font-size:12px;">
@@ -2647,13 +2708,10 @@
           `;
           L.marker([pLat, pLng], { icon }).bindPopup(popupHtml).addTo(m.markersLayer);
 
-          if (dLat && dLng) {
-            L.polyline([[pLat, pLng], [dLat, dLng]], {
-              color: pinColor,
-              weight: 3,
-              dashArray: isPending ? '6,6' : null,
-              opacity: 0.75
-            }).addTo(m.markersLayer);
+          if (DarbiMap.isValidLatLng(dLat, dLng)) {
+            DarbiMap.drawRoute(m.markersLayer, [[pLat, pLng], [dLat, dLng]],
+              { dashed: isPending, color: isPending ? '#ef4444' : '#e9b832' });
+            L.marker([dLat, dLng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 30 }) }).addTo(m.markersLayer);
           }
         });
 

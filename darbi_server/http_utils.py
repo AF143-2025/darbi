@@ -13,7 +13,7 @@ import sqlite3
 import urllib.parse
 from typing import Any
 
-from .config import is_production
+from .config import in_service_area, is_production
 from .security import resolve_token_user
 
 _SAFE_DATA_URI_RE = re.compile(
@@ -86,19 +86,40 @@ def require_captain(conn: sqlite3.Connection, user: dict[str, Any], require_appr
 
 
 def validate_lat_lng(lat: Any, lng: Any, label: str = "location") -> tuple[float, float]:
-    if isinstance(lat, bool) or isinstance(lng, bool):
-        raise ApiError(422, f"إحداثيات {label} غير صالحة")
+    """Validate a global WGS84 coordinate pair.
+
+    Accepts numbers and numeric strings (query params); rejects booleans,
+    None, non-numeric values, NaN/infinity, and anything outside
+    lat -90..90 / lng -180..180. No country restriction is applied here;
+    see require_in_service_area for the optional operator-configured area.
+    """
+    if isinstance(lat, bool) or isinstance(lng, bool) or lat is None or lng is None:
+        raise ApiError(422, f"إحداثيات {label} غير صالحة", code="INVALID_COORDINATES")
     try:
         lat_f = float(lat)
         lng_f = float(lng)
     except (TypeError, ValueError) as exc:
-        raise ApiError(422, f"إحداثيات {label} غير صالحة") from exc
+        raise ApiError(422, f"إحداثيات {label} غير صالحة", code="INVALID_COORDINATES") from exc
+    if not (math.isfinite(lat_f) and math.isfinite(lng_f)):
+        raise ApiError(422, f"إحداثيات {label} غير صالحة", code="INVALID_COORDINATES")
     if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
-        raise ApiError(422, f"إحداثيات {label} خارج النطاق الجغرافي الصحيح")
+        raise ApiError(422, f"إحداثيات {label} خارج النطاق الجغرافي الصحيح", code="INVALID_COORDINATES")
     return lat_f, lng_f
 
 
+def require_in_service_area(lat: float, lng: float) -> None:
+    """Reject a service request outside the operator-configured area.
+
+    Global by default (DARBI_SERVICE_AREA unset/'global'); only rejects
+    when the operator configured a bbox and the point lies outside it.
+    """
+    if not in_service_area(lat, lng):
+        raise ApiError(422, "الموقع خارج منطقة خدمة داربي حالياً", code="OUTSIDE_SERVICE_AREA")
+
+
 def parse_positive_float(val: Any, field: str, min_val: float = 0.0, max_val: float = 1e9) -> float:
+    if isinstance(val, bool) or val is None:
+        raise ApiError(422, f"قيمة {field} غير صالحة")
     try:
         num = float(val)
     except (TypeError, ValueError) as exc:

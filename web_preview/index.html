@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="theme-color" content="#171717">
+  <meta name="description" content="DARBI — smart mobility and services, wherever you are. دَرْبي — تنقل ذكي أينما كنت.">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="darbi-icon.svg">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <title>DARBI | دَرْبي</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,7 +24,7 @@
             brandBorderDark: '#2E2E2E',
             brandGold: '#E9B832',
             brandGoldLight: '#F3D06D',
-            brandGoldDark: '#B88E18',
+            brandGoldDark: '#92400E',
             brandGoldDeep: '#D97706',
             brandEmerald: '#10B981',
             brandRed: '#EF4444',
@@ -37,6 +39,8 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="darbi-theme.css">
+  <script src="darbi-map.js"></script>
   <style>
     body {
       font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -130,7 +134,7 @@
             </div>
             <div>
               <h1 class="text-xl font-black text-gray-900 dark:text-white">DARBI <span class="text-brandGoldDark dark:text-brandGold">| دَرْبي</span></h1>
-              <p class="text-xs text-gray-500 dark:text-gray-400 font-bold" data-i18n="auth_subtitle">تنقل ذكي في العراق</p>
+              <p class="text-xs text-gray-500 dark:text-gray-400 font-bold" data-i18n="auth_subtitle">تنقل ذكي أينما كنت</p>
             </div>
           </div>
           <div class="flex items-center gap-1.5">
@@ -247,7 +251,7 @@
               <span data-i18n="ride_service_badge">دَرْبي تكسي • مشاوير فورية</span>
             </span>
             <h2 class="text-xl sm:text-2xl font-black leading-snug" data-i18n="hero_title">احجز رحلتك بضغطة زر مع تسعيرة شفافة وتتبّع لحظي</h2>
-            <p class="text-xs text-gray-300 leading-relaxed" data-i18n="hero_desc">حدد نقطة انطلاقك ووجهة الوصول على الخريطة الحية، واختر الفئة المناسبة لك في بغداد ومدن العراق.</p>
+            <p class="text-xs text-gray-300 leading-relaxed" data-i18n="hero_desc">حدد نقطة انطلاقك ووجهة الوصول على الخريطة الحية، وابحث عن أي مكان في العالم، واختر الفئة المناسبة لك أينما كنت.</p>
             <button type="button" onclick="startFreshRideBooking()" class="w-full sm:w-auto min-h-[48px] px-6 py-3 bg-gradient-to-r from-brandGold via-brandGoldLight to-brandGold text-[#171717] font-black rounded-2xl shadow-lg flex items-center justify-between sm:justify-center gap-4 hover:brightness-105 active:scale-98 transition-all text-sm">
               <span data-i18n="where_to_cta">إلى أين؟ اطلب تكسي الآن</span>
               <span>➔</span>
@@ -368,7 +372,7 @@
               <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
               <span id="taxi-map-status">تحديد نقطة الانطلاق</span>
             </div>
-            <button type="button" onclick="goToScreen('home')" class="pointer-events-auto w-9 h-9 rounded-full bg-white dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark shadow flex items-center justify-center text-gray-800 dark:text-gray-100 font-bold active:scale-95">
+            <button type="button" onclick="goToScreen('home')" aria-label="إغلاق الخريطة / Close map" class="pointer-events-auto w-10 h-10 rounded-full bg-white dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark shadow flex items-center justify-center text-gray-800 dark:text-gray-100 font-bold active:scale-95">
               ✕
             </button>
           </div>
@@ -408,8 +412,8 @@
             <p class="text-[11px] text-gray-500 dark:text-gray-400" data-i18n="step1_hint">حرّك الدبوس على الخريطة أو ابحث عن العنوان أو استخدم موقعك الحالي:</p>
 
             <div class="relative">
-              <input id="taxi-pickup-input" type="text" oninput="onAddressSearchInput('pickup', this.value)" data-i18n-placeholder="pickup_placeholder" placeholder="ابحث عن نقطة الانطلاق..." class="w-full bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-xs font-bold text-gray-900 dark:text-white outline-none">
-              <div id="pickup-search-results" class="hidden absolute inset-x-0 top-full mt-1 z-30 bg-white dark:bg-brandCardDark border border-gray-200 dark:border-brandBorderDark rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-brandBorderDark"></div>
+              <input id="taxi-pickup-input" type="text" role="combobox" aria-expanded="false" aria-controls="pickup-search-results" aria-autocomplete="list" autocomplete="off" oninput="onAddressSearchInput('pickup', this.value)" data-i18n-placeholder="pickup_placeholder" placeholder="ابحث عن نقطة الانطلاق..." class="w-full bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-xs font-bold text-gray-900 dark:text-white outline-none">
+              <div id="pickup-search-results" role="listbox" class="hidden absolute inset-x-0 top-full mt-1 z-30 bg-white dark:bg-brandCardDark border border-gray-200 dark:border-brandBorderDark rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-brandBorderDark"></div>
             </div>
 
             <div id="pickup-saved-chips" class="flex flex-wrap gap-1.5"></div>
@@ -440,8 +444,8 @@
             <p class="text-[11px] text-gray-500 dark:text-gray-400" data-i18n="step2_hint">حرّك الدبوس نحو وجهتك أو ابحث بالاسم أو اختر من عناوينك:</p>
 
             <div class="relative">
-              <input id="taxi-dropoff-input" type="text" oninput="onAddressSearchInput('dropoff', this.value)" data-i18n-placeholder="dropoff_placeholder" placeholder="ابحث عن الوجهة..." class="w-full bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-xs font-bold text-gray-900 dark:text-white outline-none">
-              <div id="dropoff-search-results" class="hidden absolute inset-x-0 top-full mt-1 z-30 bg-white dark:bg-brandCardDark border border-gray-200 dark:border-brandBorderDark rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-brandBorderDark"></div>
+              <input id="taxi-dropoff-input" type="text" role="combobox" aria-expanded="false" aria-controls="dropoff-search-results" aria-autocomplete="list" autocomplete="off" oninput="onAddressSearchInput('dropoff', this.value)" data-i18n-placeholder="dropoff_placeholder" placeholder="ابحث عن الوجهة..." class="w-full bg-gray-50 dark:bg-[#171717] border border-gray-200 dark:border-brandBorderDark focus:border-brandGold rounded-xl px-3.5 py-3 text-xs font-bold text-gray-900 dark:text-white outline-none">
+              <div id="dropoff-search-results" role="listbox" class="hidden absolute inset-x-0 top-full mt-1 z-30 bg-white dark:bg-brandCardDark border border-gray-200 dark:border-brandBorderDark rounded-2xl shadow-xl max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-brandBorderDark"></div>
             </div>
 
             <div id="dropoff-saved-chips" class="flex flex-wrap gap-1.5"></div>
@@ -1801,7 +1805,7 @@
     const TOKEN_KEY = 'darbi_customer_token';
     const LOCALE_KEY = 'darbi_customer_locale';
     const THEME_KEY = 'darbi_customer_theme';
-    const BAGHDAD_CENTER = [33.3152, 44.3661];
+    const WORLD_CENTER = (window.DarbiMap && DarbiMap.CONFIG.worldCenter) || [24, 14];
 
     const I18N = {
       ar: {
@@ -1809,7 +1813,7 @@
         conn_live: 'متصل مباشر',
         conn_connecting: 'جاري الاتصال',
         conn_polling: 'مزامنة تلقائية',
-        auth_subtitle: 'تنقل ذكي في العراق',
+        auth_subtitle: 'تنقل ذكي أينما كنت',
         auth_title: 'تسجيل الدخول برقم الهاتف',
         auth_phone_hint: 'أدخل رقم هاتفك العراقي لاستلام رمز التحقق OTP',
         phone_label: 'رقم الهاتف العراقي',
@@ -1830,7 +1834,7 @@
         track_trip_btn: 'تتبع الرحلة',
         ride_service_badge: 'دَرْبي تكسي • مشاوير فورية',
         hero_title: 'احجز رحلتك بضغطة زر مع تسعيرة شفافة وتتبّع لحظي',
-        hero_desc: 'حدد نقطة انطلاقك ووجهة الوصول على الخريطة الحية، واختر الفئة المناسبة لك في بغداد ومدن العراق.',
+        hero_desc: 'حدد نقطة انطلاقك ووجهة الوصول على الخريطة العالمية الحية، وابحث عن أي مكان، واختر الفئة المناسبة لك أينما كنت.',
         where_to_cta: 'إلى أين؟ اطلب تكسي الآن',
         saved_quick_title: 'وجهاتك السريعة',
         manage: 'إدارة',
@@ -1850,6 +1854,8 @@
         layer_satellite: 'قمر صناعي',
         layer_streets: 'شوارع',
         layer_osm: 'خريطة OSM',
+        layer_dark: 'خريطة داكنة',
+        layer_light: 'خريطة فاتحة',
         step1_title: 'من أين تريد الانطلاق؟',
         step2_title: 'إلى أين تريد الذهاب؟',
         step3_title: 'اختر فئة المركبة',
@@ -1995,7 +2001,7 @@
         conn_live: 'Live',
         conn_connecting: 'Connecting',
         conn_polling: 'Auto Sync',
-        auth_subtitle: 'Smart Mobility in Iraq',
+        auth_subtitle: 'Smart mobility, wherever you are',
         auth_title: 'Sign in with Phone Number',
         auth_phone_hint: 'Enter your Iraqi mobile number to receive an OTP code',
         phone_label: 'Iraqi Mobile Number',
@@ -2016,7 +2022,7 @@
         track_trip_btn: 'Track Ride',
         ride_service_badge: 'DARBI Taxi • Instant Rides',
         hero_title: 'Book your ride in seconds with transparent fares & live tracking',
-        hero_desc: 'Set pickup and dropoff on the live map, pick your vehicle category across Baghdad & Iraq.',
+        hero_desc: 'Set pickup and dropoff on the live worldwide map, search any place on Earth, and pick your vehicle category wherever you are.',
         where_to_cta: 'Where to? Book a Ride Now',
         saved_quick_title: 'Quick Destinations',
         manage: 'Manage',
@@ -2036,6 +2042,8 @@
         layer_satellite: 'Satellite',
         layer_streets: 'Streets',
         layer_osm: 'OSM Map',
+        layer_dark: 'Dark map',
+        layer_light: 'Light map',
         step1_title: 'Where should we pick you up?',
         step2_title: 'Where are you going?',
         step3_title: 'Choose Vehicle Category',
@@ -2205,8 +2213,9 @@
       chatUnread: 0,
       // Booking state
       taxiStep: 1,
-      pickup: { lat: BAGHDAD_CENTER[0], lng: BAGHDAD_CENTER[1], address: '' },
-      dropoff: { lat: 33.3128, lng: 44.3615, address: '' },
+      pickup: { lat: WORLD_CENTER[0], lng: WORLD_CENTER[1], address: '' },
+      dropoff: { lat: WORLD_CENTER[0], lng: WORLD_CENTER[1], address: '' },
+      pickupSet: false,
       userGps: null,
       routeData: null,
       estimateData: null,
@@ -2332,6 +2341,11 @@
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem(THEME_KEY, state.theme);
       applyTheme();
+      if (['light', 'dark'].includes(state.mapLayerMode)) {
+        const mode = state.theme === 'dark' ? 'dark' : 'light';
+        if (state.bookingMap) setBookingLayer(mode); else state.mapLayerMode = mode;
+        if (state.activeMap) setActiveLayer(mode);
+      }
     }
 
     function renderDynamicLocalizedSections() {
@@ -2720,70 +2734,61 @@
     }
 
     // ================= 6. LEAFLET MAPS, GPS, SEARCH & ROUTING =================
-    function createTileLayer(mode) {
-      const hl = state.lang === 'ar' ? 'ar' : 'en';
-      if (mode === 'osm') {
-        return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '© OpenStreetMap'
-        });
-      }
-      const lyrs = mode === 'satellite' ? 'y' : 'm';
-      const layer = L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}&hl=${hl}`, {
-        maxZoom: 20,
-        subdomains: ['0', '1', '2', '3'],
-        attribution: '© Google'
-      });
-      layer.on('tileerror', () => {
-        state.tileErrorCount += 1;
-        if (state.tileErrorCount >= 4 && state.mapLayerMode !== 'osm') {
-          state.mapLayerMode = 'osm';
-          if (state.bookingMap) setBookingLayer('osm');
-          if (state.activeMap) setActiveLayer('osm');
-        }
-      });
-      return layer;
+    function mapTileHooks(mapElId) {
+      return {
+        onFallback: () => DarbiMap.showNotice(document.getElementById(mapElId),
+          state.lang === 'ar' ? 'تعذر تحميل طبقة الخريطة، تم التبديل إلى خريطة OpenStreetMap.' : 'Map layer unavailable — switched to OpenStreetMap.'),
+        onUnavailable: () => DarbiMap.showNotice(document.getElementById(mapElId),
+          state.lang === 'ar' ? 'تعذر تحميل بلاطات الخريطة. يمكنك البحث عن مكان أو إعادة المحاولة لاحقاً.' : 'Map tiles unavailable. You can still search for a place or retry later.')
+      };
+    }
+
+    function createTileLayer(mode, mapElId) {
+      return DarbiMap.createTileLayer(mode, mapTileHooks(mapElId || 'taxi-real-map'));
     }
 
     function setBookingLayer(mode) {
       if (!state.bookingMap) return;
-      state.mapLayerMode = mode;
+      state.mapLayerMode = DarbiMap.normalizeMode(mode);
       if (state.bookingTileLayer) state.bookingMap.removeLayer(state.bookingTileLayer);
-      state.bookingTileLayer = createTileLayer(mode).addTo(state.bookingMap);
+      state.bookingTileLayer = createTileLayer(state.mapLayerMode, 'taxi-real-map').addTo(state.bookingMap);
       updateLayerToggleLabel();
     }
 
     function setActiveLayer(mode) {
       if (!state.activeMap) return;
       if (state.activeTileLayer) state.activeMap.removeLayer(state.activeTileLayer);
-      state.activeTileLayer = createTileLayer(mode).addTo(state.activeMap);
+      state.activeTileLayer = createTileLayer(mode, 'active-trip-map').addTo(state.activeMap);
     }
 
     function cycleMapLayer() {
-      const next = state.mapLayerMode === 'streets' ? 'satellite' : (state.mapLayerMode === 'satellite' ? 'osm' : 'streets');
       state.tileErrorCount = 0;
-      setBookingLayer(next);
+      setBookingLayer(DarbiMap.nextMode(state.mapLayerMode));
+      if (state.activeMap) setActiveLayer(state.mapLayerMode);
     }
 
     function updateLayerToggleLabel() {
       const icon = document.getElementById('map-layer-icon');
       const txt = document.getElementById('map-layer-text');
       if (!icon || !txt) return;
-      if (state.mapLayerMode === 'streets') {
-        icon.textContent = '🛰️'; txt.textContent = t('layer_satellite');
-      } else if (state.mapLayerMode === 'satellite') {
-        icon.textContent = '🗺️'; txt.textContent = t('layer_osm');
-      } else {
-        icon.textContent = '🗺️'; txt.textContent = t('layer_streets');
-      }
+      const next = DarbiMap.nextMode(state.mapLayerMode);
+      icon.textContent = next === 'satellite' ? '🛰️' : (next === 'dark' ? '🌙' : '🗺️');
+      txt.textContent = t(next === 'satellite' ? 'layer_satellite' : (next === 'dark' ? 'layer_dark' : 'layer_light'));
     }
 
     function initBookingMap() {
-      if (typeof L === 'undefined') return;
+      if (typeof L === 'undefined' || !window.DarbiMap) {
+        DarbiMap?.showUnavailable(document.getElementById('taxi-real-map'));
+        return;
+      }
       if (!state.bookingMap) {
-        state.bookingMap = L.map('taxi-real-map', { center: [state.pickup.lat, state.pickup.lng], zoom: 15, zoomControl: false, attributionControl: false });
+        const hasPlace = state.pickupSet || state.userGps;
+        state.bookingMap = DarbiMap.createMap('taxi-real-map', {
+          center: hasPlace ? [state.pickup.lat, state.pickup.lng] : WORLD_CENTER,
+          zoom: hasPlace ? 15 : DarbiMap.CONFIG.worldZoom,
+          zoomPosition: 'bottomright'
+        });
         setBookingLayer(state.mapLayerMode);
-        L.control.zoom({ position: 'bottomright' }).addTo(state.bookingMap);
         state.bookingMarkersGroup = L.layerGroup().addTo(state.bookingMap);
 
         const pin = document.getElementById('taxi-center-pin');
@@ -2794,10 +2799,12 @@
           const c = state.bookingMap.getCenter();
           if (state.taxiStep === 1) {
             state.pickup.lat = c.lat; state.pickup.lng = c.lng;
+            if (state.bookingMap.getZoom() >= 10) state.pickupSet = true;
           } else {
             state.dropoff.lat = c.lat; state.dropoff.lng = c.lng;
           }
           clearTimeout(window._revGeoTimer);
+          if (state.bookingMap.getZoom() < 8) return; // world view: wait until the user zooms/searches/locates
           window._revGeoTimer = setTimeout(() => reverseGeocodeCenter(state.taxiStep === 1 ? 'pickup' : 'dropoff', c.lat, c.lng), 350);
         });
       }
@@ -2823,7 +2830,7 @@
       const msgEl = document.getElementById('gps-status-msg');
       if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
         if (banner && msgEl) { msgEl.textContent = t('gps_insecure'); banner.classList.remove('hidden'); }
-        document.getElementById('home-location-label').textContent = state.pickup.address || (state.lang === 'ar' ? 'بغداد (تحديد يدوي)' : 'Baghdad (Manual)');
+        document.getElementById('home-location-label').textContent = state.pickup.address || (state.lang === 'ar' ? 'اختر موقعك على الخريطة' : 'Select your location on the map');
         return;
       }
       if (!navigator.geolocation) {
@@ -2839,15 +2846,13 @@
           state.userGps = { lat, lng };
           if (state.bookingMap) {
             if (state.bookingGpsMarker) state.bookingMap.removeLayer(state.bookingGpsMarker);
-            state.bookingGpsMarker = L.marker([lat, lng], {
-              icon: L.divIcon({ className: '', html: '<div class="gps-pulse-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] })
-            }).addTo(state.bookingMap);
+            state.bookingGpsMarker = L.marker([lat, lng], { icon: DarbiMap.gpsIcon(), interactive: false }).addTo(state.bookingMap);
             if (recenterMap && state.taxiStep === 1) {
               state.bookingMap.flyTo([lat, lng], 16, { duration: 0.9 });
             }
           }
           if (state.taxiStep === 1 && (!state.pickup.address || recenterMap)) {
-            state.pickup.lat = lat; state.pickup.lng = lng;
+            state.pickup.lat = lat; state.pickup.lng = lng; state.pickupSet = true;
             await reverseGeocodeCenter('pickup', lat, lng);
           }
           const rev = await apiFetch(`/maps/reverse?lat=${lat}&lng=${lng}`, { silent: true });
@@ -2867,31 +2872,44 @@
       requestUserGps(false);
     }
 
+    const _addrSearchSeq = { pickup: 0, dropoff: 0 };
     function onAddressSearchInput(target, query) {
       const listId = target === 'pickup' ? 'pickup-search-results' : 'dropoff-search-results';
+      const input = document.getElementById(target === 'pickup' ? 'taxi-pickup-input' : 'taxi-dropoff-input');
       const box = document.getElementById(listId);
-      clearTimeout(window._addrSearchTimer);
+      const seq = ++_addrSearchSeq[target];
+      clearTimeout(window['_addrSearchTimer_' + target]);
       if (!query || query.trim().length < 2) {
         if (box) box.classList.add('hidden');
+        input?.setAttribute('aria-expanded', 'false');
         return;
       }
-      window._addrSearchTimer = setTimeout(async () => {
-        const refLat = state.userGps?.lat ?? state.pickup.lat;
-        const refLng = state.userGps?.lng ?? state.pickup.lng;
-        const res = await apiFetch(`/maps/search?q=${encodeURIComponent(query.trim())}&lat=${refLat}&lng=${refLng}`, { silent: true });
-        const items = Array.isArray(res.data) ? res.data : (res.data?.results || []);
-        if (!box) return;
+      if (box) {
+        box.innerHTML = `<div class="darbi-search-state" role="status">${escapeHtml(state.lang === 'ar' ? 'جاري البحث في كل العالم…' : 'Searching worldwide…')}</div>`;
+        box.classList.remove('hidden');
+        input?.setAttribute('aria-expanded', 'true');
+      }
+      window['_addrSearchTimer_' + target] = setTimeout(async () => {
+        const ref = state.userGps || (state.pickupSet ? state.pickup : null);
+        const bias = ref ? `&lat=${ref.lat}&lng=${ref.lng}` : '';
+        const res = await apiFetch(`/maps/search?q=${encodeURIComponent(query.trim())}${bias}`, { silent: true });
+        if (seq !== _addrSearchSeq[target] || !box) return; // stale response
+        const items = (Array.isArray(res.data) ? res.data : (res.data?.results || []))
+          .filter(item => DarbiMap.isValidLatLng(item.lat, item.lng ?? item.lon));
+        if (!res.success) {
+          box.innerHTML = `<div class="darbi-search-state" role="alert">${escapeHtml(state.lang === 'ar' ? 'تعذر البحث حالياً. حرّك الدبوس على الخريطة أو حاول مجدداً.' : 'Search unavailable right now. Move the map pin or try again.')}</div>`;
+          return;
+        }
         if (!items.length) {
-          box.innerHTML = `<div class="p-3 text-xs text-gray-500">${escapeHtml(state.lang === 'ar' ? 'لا توجد نتائج مطابقة' : 'No matching places')}</div>`;
-          box.classList.remove('hidden');
+          box.innerHTML = `<div class="darbi-search-state">${escapeHtml(state.lang === 'ar' ? 'لا توجد نتائج مطابقة في أي مكان' : 'No matching places anywhere')}</div>`;
           return;
         }
         box.innerHTML = items.map((item, idx) => {
           const name = item.title || item.name || item.display_name || item.address || '';
           const sub = item.address && item.address !== name ? item.address : '';
-          return `<button type="button" data-idx="${idx}" class="w-full text-start p-3 hover:bg-amber-50 dark:hover:bg-[#2A2A2A] text-xs transition-colors">
-            <span class="font-black text-gray-900 dark:text-white block truncate">${escapeHtml(name)}</span>
-            ${sub ? `<span class="text-[10px] text-gray-500 block truncate">${escapeHtml(sub)}</span>` : ''}
+          return `<button type="button" role="option" aria-selected="false" data-idx="${idx}" class="w-full text-start p-3 hover:bg-amber-50 dark:hover:bg-[#2A2A2A] text-xs transition-colors">
+            <span class="font-black text-gray-900 dark:text-white block truncate">📍 ${escapeHtml(name)}</span>
+            ${sub ? `<span class="text-[10px] text-gray-500 dark:text-gray-400 block truncate">${escapeHtml(sub)}</span>` : ''}
           </button>`;
         }).join('');
         box.querySelectorAll('button').forEach(btn => {
@@ -2902,16 +2920,17 @@
             const addr = picked.address || picked.display_name || picked.title || picked.name;
             if (target === 'pickup') {
               state.pickup = { lat, lng, address: addr };
+              state.pickupSet = true;
               document.getElementById('taxi-pickup-input').value = addr;
             } else {
               state.dropoff = { lat, lng, address: addr };
               document.getElementById('taxi-dropoff-input').value = addr;
             }
             box.classList.add('hidden');
-            if (state.bookingMap) state.bookingMap.flyTo([lat, lng], 16, { duration: 0.7 });
+            input?.setAttribute('aria-expanded', 'false');
+            if (state.bookingMap) state.bookingMap.flyTo([lat, lng], 16, { duration: 0.8 });
           };
         });
-        box.classList.remove('hidden');
       }, 350);
     }
 
@@ -2930,7 +2949,10 @@
         if (pinLabel) pinLabel.textContent = t('pin_pickup');
         if (statusEl) statusEl.textContent = t('step1_title');
         if (state.bookingMarkersGroup) state.bookingMarkersGroup.clearLayers();
-        if (state.bookingMap) state.bookingMap.flyTo([state.pickup.lat, state.pickup.lng], 15);
+        if (state.bookingMap) {
+          if (state.pickupSet || state.userGps) state.bookingMap.flyTo([state.pickup.lat, state.pickup.lng], 15);
+          else state.bookingMap.flyTo(WORLD_CENTER, DarbiMap.CONFIG.worldZoom);
+        }
       } else if (step === 2) {
         document.getElementById('taxi-step-dropoff').classList.remove('hidden');
         document.getElementById('confirmed-pickup-badge').textContent = state.pickup.address || `${state.pickup.lat.toFixed(4)}, ${state.pickup.lng.toFixed(4)}`;
@@ -2958,6 +2980,12 @@
     }
 
     function confirmPickupStep() {
+      state.pickupSet = true;
+      const dLat = Math.abs(state.dropoff.lat - state.pickup.lat);
+      const dLng = Math.abs(state.dropoff.lng - state.pickup.lng);
+      if (!state.dropoff.address && (dLat > 1 || dLng > 1)) {
+        state.dropoff = { lat: state.pickup.lat + 0.008, lng: state.pickup.lng + 0.008, address: '' };
+      }
       const inp = document.getElementById('taxi-pickup-input');
       if (inp && inp.value.trim()) state.pickup.address = inp.value.trim();
       if (!state.pickup.address) state.pickup.address = `${state.pickup.lat.toFixed(5)}, ${state.pickup.lng.toFixed(5)}`;
@@ -3021,17 +3049,14 @@
       if (!state.bookingMap || !state.bookingMarkersGroup) return;
       state.bookingMarkersGroup.clearLayers();
       const coords = extractLatLngsFromGeometry(state.routeData?.geometry);
-      L.polyline(coords, { color: '#171717', weight: 7, opacity: 0.7 }).addTo(state.bookingMarkersGroup);
-      L.polyline(coords, { color: '#E9B832', weight: 4, opacity: 0.95 }).addTo(state.bookingMarkersGroup);
+      DarbiMap.drawRoute(state.bookingMarkersGroup, coords);
 
       const pMarker = L.marker([state.pickup.lat, state.pickup.lng], {
-        draggable,
-        icon: L.divIcon({ className: '', html: '<div class="w-7 h-7 rounded-full bg-emerald-600 border-2 border-white shadow-md flex items-center justify-center text-white text-xs font-black">A</div>', iconSize: [28, 28], iconAnchor: [14, 14] })
+        draggable, title: state.pickup.address || 'A', icon: DarbiMap.pinIcon('pickup', 'A')
       }).addTo(state.bookingMarkersGroup);
 
       const dMarker = L.marker([state.dropoff.lat, state.dropoff.lng], {
-        draggable,
-        icon: L.divIcon({ className: '', html: '<div class="w-7 h-7 rounded-full bg-red-600 border-2 border-white shadow-md flex items-center justify-center text-white text-xs font-black">B</div>', iconSize: [28, 28], iconAnchor: [14, 14] })
+        draggable, title: state.dropoff.address || 'B', icon: DarbiMap.pinIcon('dropoff', 'B')
       }).addTo(state.bookingMarkersGroup);
 
       if (draggable) {
@@ -3050,7 +3075,7 @@
           await refreshRouteAndFares();
         });
       }
-      state.bookingMap.fitBounds(L.latLngBounds(coords), { padding: [45, 45] });
+      DarbiMap.fitPoints(state.bookingMap, coords);
     }
 
     function renderEstimateCategories() {
@@ -3244,11 +3269,11 @@
         id: Number(raw.id),
         trip_number: raw.trip_number || `TRP-${raw.id}`,
         status: raw.status || 'pending',
-        pickup_lat: Number(raw.pickup?.lat ?? raw.pickup_lat ?? BAGHDAD_CENTER[0]),
-        pickup_lng: Number(raw.pickup?.lng ?? raw.pickup_lng ?? BAGHDAD_CENTER[1]),
+        pickup_lat: Number(raw.pickup?.lat ?? raw.pickup_lat ?? state.pickup.lat),
+        pickup_lng: Number(raw.pickup?.lng ?? raw.pickup_lng ?? state.pickup.lng),
         pickup_address: raw.pickup?.address || raw.pickup_address || '',
-        dropoff_lat: Number(raw.dropoff?.lat ?? raw.dropoff_lat ?? BAGHDAD_CENTER[0]),
-        dropoff_lng: Number(raw.dropoff?.lng ?? raw.dropoff_lng ?? BAGHDAD_CENTER[1]),
+        dropoff_lat: Number(raw.dropoff?.lat ?? raw.dropoff_lat ?? state.dropoff.lat),
+        dropoff_lng: Number(raw.dropoff?.lng ?? raw.dropoff_lng ?? state.dropoff.lng),
         dropoff_address: raw.dropoff?.address || raw.dropoff_address || '',
         distance_km: Number(raw.distance_km ?? raw.estimated_distance_km ?? 0),
         duration_mins: Number(raw.duration_mins ?? raw.estimated_duration_mins ?? 0),
@@ -3443,9 +3468,20 @@
     }
 
     function initActiveMap() {
-      if (typeof L === 'undefined' || state.activeMap) return;
-      state.activeMap = L.map('active-trip-map', { center: [state.pickup.lat, state.pickup.lng], zoom: 14, zoomControl: false, attributionControl: false });
+      if (state.activeMap) return;
+      if (typeof L === 'undefined' || !window.DarbiMap) {
+        DarbiMap?.showUnavailable(document.getElementById('active-trip-map'));
+        return;
+      }
+      state.activeMap = DarbiMap.createMap('active-trip-map', {
+        center: [state.pickup.lat, state.pickup.lng], zoom: 14, zoomPosition: 'bottomright'
+      });
       setActiveLayer(state.mapLayerMode);
+      DarbiMap.addLocateControl(state.activeMap, {
+        position: 'bottomleft',
+        title: state.lang === 'ar' ? 'موقعي' : 'My location',
+        onError: () => showToast(t('gps_unavailable'), '⚠️')
+      });
       state.activeRouteGroup = L.layerGroup().addTo(state.activeMap);
     }
 
@@ -3456,15 +3492,10 @@
       const coords = extractLatLngsFromGeometry(state.routeData?.geometry);
       const fallbackCoords = [[trip.pickup_lat, trip.pickup_lng], [trip.dropoff_lat, trip.dropoff_lng]];
       const lineCoords = coords.length >= 2 ? coords : fallbackCoords;
-      L.polyline(lineCoords, { color: '#171717', weight: 6, opacity: 0.7 }).addTo(state.activeRouteGroup);
-      L.polyline(lineCoords, { color: '#E9B832', weight: 4, opacity: 0.95 }).addTo(state.activeRouteGroup);
+      DarbiMap.drawRoute(state.activeRouteGroup, lineCoords);
 
-      L.marker([trip.pickup_lat, trip.pickup_lng], {
-        icon: L.divIcon({ className: '', html: '<div class="w-6 h-6 rounded-full bg-emerald-600 border-2 border-white shadow text-white text-[10px] font-black flex items-center justify-center">A</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
-      }).addTo(state.activeRouteGroup);
-      L.marker([trip.dropoff_lat, trip.dropoff_lng], {
-        icon: L.divIcon({ className: '', html: '<div class="w-6 h-6 rounded-full bg-red-600 border-2 border-white shadow text-white text-[10px] font-black flex items-center justify-center">B</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
-      }).addTo(state.activeRouteGroup);
+      L.marker([trip.pickup_lat, trip.pickup_lng], { icon: DarbiMap.pinIcon('pickup', 'A', { size: 30 }) }).addTo(state.activeRouteGroup);
+      L.marker([trip.dropoff_lat, trip.dropoff_lng], { icon: DarbiMap.pinIcon('dropoff', 'B', { size: 30 }) }).addTo(state.activeRouteGroup);
 
       updateCaptainMapMarker();
       fitActiveTripBounds();
@@ -3472,14 +3503,12 @@
 
     function updateCaptainMapMarker() {
       const trip = state.activeTrip;
-      if (!state.activeMap || !trip?.captain || trip.captain.current_lat === null || trip.captain.current_lng === null) return;
+      if (!state.activeMap || !trip?.captain || !DarbiMap.isValidLatLng(trip.captain.current_lat, trip.captain.current_lng)) return;
       const ll = [trip.captain.current_lat, trip.captain.current_lng];
       if (!state.captainMarker) {
-        state.captainMarker = L.marker(ll, {
-          icon: L.divIcon({ className: '', html: '<div class="captain-marker-div">🚕</div>', iconSize: [38, 38], iconAnchor: [19, 19] })
-        }).addTo(state.activeMap);
+        state.captainMarker = L.marker(ll, { icon: DarbiMap.captainIcon(trip.captain.heading), zIndexOffset: 1000 }).addTo(state.activeMap);
       } else {
-        state.captainMarker.setLatLng(ll);
+        state.captainMarker.setLatLng(ll).setIcon(DarbiMap.captainIcon(trip.captain.heading));
       }
     }
 
@@ -3487,8 +3516,8 @@
       const trip = state.activeTrip;
       if (!state.activeMap || !trip) return;
       const pts = [[trip.pickup_lat, trip.pickup_lng], [trip.dropoff_lat, trip.dropoff_lng]];
-      if (trip.captain?.current_lat && trip.captain?.current_lng) pts.push([trip.captain.current_lat, trip.captain.current_lng]);
-      state.activeMap.fitBounds(L.latLngBounds(pts), { padding: [45, 45] });
+      if (DarbiMap.isValidLatLng(trip.captain?.current_lat, trip.captain?.current_lng)) pts.push([trip.captain.current_lat, trip.captain.current_lng]);
+      DarbiMap.fitPoints(state.activeMap, pts);
     }
 
     // ================= 8. CANCEL, CHAT, SOS, RATING =================
@@ -3873,8 +3902,16 @@
         address: picked.address_text || picked.address || picked.title
       };
       document.getElementById('taxi-dropoff-input').value = state.dropoff.address;
-      await refreshRouteAndFares();
-      goToTaxiStep('categories');
+      if (state.pickupSet || state.userGps) {
+        if (state.userGps && !state.pickupSet) {
+          state.pickup = { lat: state.userGps.lat, lng: state.userGps.lng, address: state.pickup.address };
+          state.pickupSet = true;
+        }
+        await refreshRouteAndFares();
+        goToTaxiStep('categories');
+      } else {
+        goToTaxiStep(1); // destination preset; let the user set pickup anywhere first
+      }
     }
 
     function renderSavedChips() {
@@ -3893,6 +3930,7 @@
       const lat = Number(a.lat); const lng = Number(a.lng); const address = a.address_text || a.title;
       if (target === 'pickup') {
         state.pickup = { lat, lng, address };
+        state.pickupSet = true;
         document.getElementById('taxi-pickup-input').value = address;
       } else {
         state.dropoff = { lat, lng, address };
@@ -3952,19 +3990,27 @@
       const box = document.getElementById('addr-search-results');
       if (!q || q.trim().length < 2) { box.classList.add('hidden'); return; }
       clearTimeout(window._savedAddrTimer);
+      box.innerHTML = `<div class="darbi-search-state" role="status">${escapeHtml(state.lang === 'ar' ? 'جاري البحث…' : 'Searching…')}</div>`;
+      box.classList.remove('hidden');
       window._savedAddrTimer = setTimeout(async () => {
-        const res = await apiFetch(`/maps/search?q=${encodeURIComponent(q.trim())}`, { silent: true });
-        const items = Array.isArray(res.data) ? res.data : (res.data?.results || []);
-        box.innerHTML = items.map((item, idx) => `<button type="button" data-i="${idx}" class="w-full text-start p-2.5 text-xs hover:bg-amber-50 dark:hover:bg-[#2A2A2A]">${escapeHtml(item.address || item.title || item.display_name || item.name)}</button>`).join('');
+        const ref = state.userGps || (state.pickupSet ? state.pickup : null);
+        const bias = ref ? `&lat=${ref.lat}&lng=${ref.lng}` : '';
+        const res = await apiFetch(`/maps/search?q=${encodeURIComponent(q.trim())}${bias}`, { silent: true });
+        const items = (Array.isArray(res.data) ? res.data : (res.data?.results || []))
+          .filter(item => DarbiMap.isValidLatLng(item.lat, item.lng ?? item.lon));
+        if (!res.success || !items.length) {
+          box.innerHTML = `<div class="darbi-search-state" role="alert">${escapeHtml(state.lang === 'ar' ? 'لا توجد نتائج أو تعذر البحث حالياً' : 'No results, or search is unavailable right now')}</div>`;
+          return;
+        }
+        box.innerHTML = items.map((item, idx) => `<button type="button" data-i="${idx}" class="w-full text-start p-2.5 text-xs hover:bg-amber-50 dark:hover:bg-[#2A2A2A]">📍 ${escapeHtml(item.address || item.title || item.display_name || item.name)}</button>`).join('');
         box.querySelectorAll('button').forEach(b => {
           b.onclick = () => {
-            const p = items[Number(b.getAttribute('data-i'))];
-            document.getElementById('addr-search-input').value = p.address || p.title || p.display_name || p.name;
-            state.pendingSavedAddrCoords = { lat: Number(p.lat), lng: Number(p.lng ?? p.lon) };
+            const picked = items[Number(b.getAttribute('data-i'))];
+            document.getElementById('addr-search-input').value = picked.address || picked.title || picked.display_name || picked.name;
+            state.pendingSavedAddrCoords = { lat: Number(picked.lat), lng: Number(picked.lng ?? picked.lon) };
             box.classList.add('hidden');
           };
         });
-        box.classList.remove('hidden');
       }, 350);
     }
 
@@ -3985,7 +4031,7 @@
         showToast(state.lang === 'ar' ? 'أدخل الاسم والعنوان' : 'Enter label and address', '⚠️');
         return;
       }
-      const coords = state.pendingSavedAddrCoords || { lat: BAGHDAD_CENTER[0], lng: BAGHDAD_CENTER[1] };
+      const coords = state.pendingSavedAddrCoords || state.userGps || { lat: state.pickup.lat, lng: state.pickup.lng };
       const res = await apiFetch('/customer/addresses', {
         method: 'POST',
         body: { title, type, address_text, lat: coords.lat, lng: coords.lng }
@@ -4182,6 +4228,7 @@
       const it = state.historyItems.find(x => x.id === tripId);
       if (!it) return;
       state.pickup = { lat: it.pickup_lat, lng: it.pickup_lng, address: it.pickup_address };
+      state.pickupSet = true;
       state.dropoff = { lat: it.dropoff_lat, lng: it.dropoff_lng, address: it.dropoff_address };
       goToScreen('taxi');
       await refreshRouteAndFares();

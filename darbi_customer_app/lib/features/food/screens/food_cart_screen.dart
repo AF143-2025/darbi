@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/order_model.dart';
@@ -274,29 +274,35 @@ class _FoodCartScreenState extends State<FoodCartScreen> {
                         Text(context.tr('payment_method'),
                             style: const TextStyle(
                                 color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-                        RadioListTile<String>(
-                          value: 'cash',
+                        RadioGroup<String>(
                           groupValue: _paymentMethod,
-                          activeColor: AppColors.primaryGold,
-                          title: Text(context.tr('pay_cash'),
-                              style: const TextStyle(color: Colors.white, fontSize: 13)),
-                          onChanged: (val) => setState(() => _paymentMethod = val!),
-                        ),
-                        RadioListTile<String>(
-                          value: 'wallet',
-                          groupValue: _paymentMethod,
-                          activeColor: AppColors.primaryGold,
-                          title: Text(context.tr('pay_wallet'),
-                              style: const TextStyle(color: Colors.white, fontSize: 13)),
-                          onChanged: (val) => setState(() => _paymentMethod = val!),
-                        ),
-                        RadioListTile<String>(
-                          value: 'zain_cash',
-                          groupValue: _paymentMethod,
-                          activeColor: AppColors.primaryGold,
-                          title: Text(context.tr('pay_zaincash'),
-                              style: const TextStyle(color: Colors.white, fontSize: 13)),
-                          onChanged: (val) => setState(() => _paymentMethod = val!),
+                          onChanged: (val) => setState(
+                              () => _paymentMethod = val ?? _paymentMethod),
+                          child: Column(
+                            children: [
+                            RadioListTile<String>(
+                              value: 'cash',
+                              activeColor: AppColors.primaryGold,
+                              title: Text(context.tr('pay_cash'),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13)),
+                            ),
+                            RadioListTile<String>(
+                              value: 'wallet',
+                              activeColor: AppColors.primaryGold,
+                              title: Text(context.tr('pay_wallet'),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13)),
+                            ),
+                            RadioListTile<String>(
+                              value: 'zain_cash',
+                              activeColor: AppColors.primaryGold,
+                              title: Text(context.tr('pay_zaincash'),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13)),
+                            ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

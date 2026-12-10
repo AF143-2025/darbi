@@ -30,9 +30,6 @@
 	<string>يحتاج تطبيق دَرْبي لتتبع مسار رحلتك وضمان دقة نقطة الالتقاء وسلامتك أثناء الرحلة.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>يحتاج تطبيق دَرْبي لتتبع مسار رحلتك في الخلفية لضمان سلامتك ووصولك بأمان.</string>
-	<!-- Google Maps SDK for iOS: replace YOUR_GOOGLE_MAPS_API_KEY here and pass it to GMSServices.provideAPIKey(...) in AppDelegate.swift -->
-	<key>GMSApiKey</key>
-	<string>YOUR_GOOGLE_MAPS_API_KEY</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>tel</string>

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -159,17 +159,26 @@ class _TaxiActiveTripScreenState extends ConsumerState<TaxiActiveTripScreen> {
                 style: const TextStyle(color: AppColors.greyLight, fontSize: 13),
               ),
               const SizedBox(height: 12),
-              ...presets.map(
-                (p) => RadioListTile<String>(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  activeColor: AppColors.primaryGold,
-                  value: p,
-                  groupValue: selectedPreset,
-                  title: Text(p, style: const TextStyle(color: Colors.white, fontSize: 13)),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedPreset = v);
-                  },
+              RadioGroup<String>(
+                groupValue: selectedPreset,
+                onChanged: (v) {
+                  if (v != null) setModalState(() => selectedPreset = v);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: presets
+                      .map(
+                        (p) => RadioListTile<String>(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: AppColors.primaryGold,
+                          value: p,
+                          title: Text(p,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13)),
+                        ),
+                      )
+                      .toList(),
                 ),
               ),
               if (selectedPreset == presets.last)
@@ -195,19 +204,23 @@ class _TaxiActiveTripScreenState extends ConsumerState<TaxiActiveTripScreen> {
                 final reason = selectedPreset == presets.last && reasonCtrl.text.trim().isNotEmpty
                     ? reasonCtrl.text.trim()
                     : selectedPreset;
+                // Capture before popping the dialog: its context is
+                // deactivated afterwards and must not be used post-await.
+                final navigator = Navigator.of(context);
+                final messenger = ScaffoldMessenger.of(context);
                 Navigator.pop(ctx);
                 try {
                   await _apiClient.cancelTrip(trip.id, reason: reason);
                   ref.read(taxiProvider.notifier).clearActiveTrip();
                   if (mounted) {
-                    Navigator.of(context).pushNamedAndRemoveUntil(
+                    navigator.pushNamedAndRemoveUntil(
                       AppRouter.main,
                       (r) => false,
                     );
                   }
                 } on ApiException catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
                     );
                   }
@@ -295,7 +308,7 @@ class _TaxiActiveTripScreenState extends ConsumerState<TaxiActiveTripScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.charcoalBlack.withOpacity(0.88),
+                        color: AppColors.charcoalBlack.withValues(alpha: 0.88),
                         shape: BoxShape.circle,
                         border: Border.all(color: AppColors.charcoalBorder),
                       ),
@@ -308,7 +321,7 @@ class _TaxiActiveTripScreenState extends ConsumerState<TaxiActiveTripScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: AppColors.error.withOpacity(0.9),
+                        color: AppColors.error.withValues(alpha: 0.9),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Row(

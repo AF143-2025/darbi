@@ -1,6 +1,8 @@
 """Configuration and canonical state-machine constants for DARBI server."""
 
+import math
 import os
+import re
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -47,6 +49,83 @@ def cors_allowed_origins() -> list[str]:
 def trust_proxy_headers() -> bool:
     """Only honour X-Forwarded-For behind a proxy the operator controls."""
     return env_flag("DARBI_TRUST_PROXY", default=False)
+
+
+# --- Global map / service area -------------------------------------------
+# Coordinates are validated globally (lat -90..90, lng -180..180). By
+# default DARBI serves the whole world: DARBI_SERVICE_AREA is unset/empty
+# or "global". An operator who launches in one region can restrict
+# *service requests* (taxi/order/parcel) to a bounding box, e.g.
+#   DARBI_SERVICE_AREA=bbox:29.0,38.8,37.5,48.6   # min_lat,min_lng,max_lat,max_lng
+# A bbox whose min_lng > max_lng crosses the antimeridian (e.g. Fiji).
+# Invalid values raise ValueError so the server fails closed at startup
+# instead of silently serving (or rejecting) the wrong area.
+
+ServiceAreaBBox = tuple[float, float, float, float]  # min_lat, min_lng, max_lat, max_lng
+
+
+def service_area_bbox() -> ServiceAreaBBox | None:
+    """Configured service-area bbox, or None for global (no restriction)."""
+    raw = os.environ.get("DARBI_SERVICE_AREA", "").strip()
+    if not raw or raw.lower() in ("global", "world", "*", "none"):
+        return None
+    spec = raw[5:].strip() if raw.lower().startswith("bbox:") else raw
+    parts = [p.strip() for p in spec.split(",")]
+    if len(parts) != 4:
+        raise ValueError(
+            "DARBI_SERVICE_AREA must be 'global' or "
+            "'bbox:min_lat,min_lng,max_lat,max_lng'"
+        )
+    try:
+        min_lat, min_lng, max_lat, max_lng = (float(p) for p in parts)
+    except ValueError as exc:
+        raise ValueError("DARBI_SERVICE_AREA bbox values must be numbers") from exc
+    if not all(math.isfinite(v) for v in (min_lat, min_lng, max_lat, max_lng)):
+        raise ValueError("DARBI_SERVICE_AREA bbox values must be finite")
+    if not (-90.0 <= min_lat <= 90.0 and -90.0 <= max_lat <= 90.0):
+        raise ValueError("DARBI_SERVICE_AREA latitudes must be within -90..90")
+    if not (-180.0 <= min_lng <= 180.0 and -180.0 <= max_lng <= 180.0):
+        raise ValueError("DARBI_SERVICE_AREA longitudes must be within -180..180")
+    if min_lat >= max_lat:
+        raise ValueError("DARBI_SERVICE_AREA min_lat must be below max_lat")
+    if min_lng == max_lng:
+        raise ValueError("DARBI_SERVICE_AREA min_lng and max_lng must differ")
+    return (min_lat, min_lng, max_lat, max_lng)
+
+
+def in_service_area(lat: float, lng: float) -> bool:
+    """True when (lat, lng) is inside the configured area (always, if global)."""
+    bbox = service_area_bbox()
+    if bbox is None:
+        return True
+    min_lat, min_lng, max_lat, max_lng = bbox
+    if not (min_lat <= lat <= max_lat):
+        return False
+    if min_lng <= max_lng:
+        return min_lng <= lng <= max_lng
+    # Antimeridian-crossing bbox, e.g. min_lng=170, max_lng=-170.
+    return lng >= min_lng or lng <= max_lng
+
+
+def map_country_codes() -> list[str]:
+    """Optional ISO country codes biasing/restricting place search.
+
+    Unset/empty (default) searches worldwide. Set e.g.
+    DARBI_MAP_COUNTRY_CODES=iq or =iq,ae to limit Nominatim results and
+    bias Google Places to that region.
+    """
+    raw = os.environ.get("DARBI_MAP_COUNTRY_CODES", "").strip().lower()
+    if not raw:
+        return []
+    codes = [c.strip() for c in raw.split(",") if c.strip()]
+    if not all(re.fullmatch(r"[a-z]{2}", c) for c in codes):
+        raise ValueError("DARBI_MAP_COUNTRY_CODES must be comma-separated ISO 3166-1 alpha-2 codes")
+    return codes
+
+
+def map_language() -> str:
+    """Preferred language for map provider results (default Arabic UI)."""
+    return os.environ.get("DARBI_MAP_LANGUAGE", "ar").strip() or "ar"
 
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 5

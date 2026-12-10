@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="theme-color" content="#171717">
+  <meta name="description" content="DARBI Captain — driver and partner portal, wherever you drive.">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="darbi-icon.svg">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <title>دَرْبي كابتن | DARBI CAPTAIN</title>
 
@@ -24,7 +26,7 @@
               brandDarker: '#101010',
               brandGold: '#E9B832',
               brandGoldLight: '#F5CE66',
-              brandGoldDark: '#D97706',
+              brandGoldDark: '#92400E',
               brandGreen: '#10B981',
               brandRed: '#EF4444'
             },
@@ -41,6 +43,8 @@
   <!-- Leaflet 1.9.4 CSS & JS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="darbi-theme.css">
+  <script src="darbi-map.js"></script>
 
   <style>
     * {
@@ -125,7 +129,7 @@
         </div>
         <div>
           <h1 class="text-sm sm:text-base font-black text-gray-900 tracking-wider">DARBI <span class="text-brandGoldDark">CAPTAIN</span></h1>
-          <p class="text-[11px] text-gray-500 font-bold" data-i18n="brand_sub">بوابة السائقين والشركاء | العراق</p>
+          <p class="text-[11px] text-gray-500 font-bold" data-i18n="brand_sub">بوابة السائقين والشركاء | أينما كنت</p>
         </div>
       </div>
       <button onclick="toggleLanguage()" class="min-h-[44px] px-3.5 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-amber-50 text-gray-800 text-xs font-black transition-all active:scale-95" id="auth-lang-btn">
@@ -532,10 +536,10 @@
 
               <div class="absolute top-3 left-3 z-[400] flex items-center gap-1.5">
                 <div id="surge-alert-banner" class="hidden bg-gradient-to-r from-brandGold to-brandGoldLight text-[#171717] px-3 py-1.5 rounded-2xl font-black text-[11px] shadow-md"></div>
-                <button onclick="toggleMapLayer('radar')" class="w-10 h-10 bg-white/95 hover:bg-[#FFFBEB] border border-gray-200 text-gray-800 rounded-xl shadow-sm flex items-center justify-center transition-all active:scale-95" title="Satellite/Street">
+                <button onclick="toggleMapLayer('radar')" aria-label="تبديل طبقة الخريطة: فاتحة / داكنة / قمر صناعي" class="w-11 h-11 bg-white/95 hover:bg-[#FFFBEB] border border-gray-200 text-gray-800 rounded-xl shadow-sm flex items-center justify-center transition-all active:scale-95" title="Satellite/Street">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
                 </button>
-                <button onclick="recenterRadarOnGps()" class="w-10 h-10 bg-white/95 hover:bg-[#FFFBEB] border border-gray-200 text-gray-800 rounded-xl shadow-sm flex items-center justify-center transition-all active:scale-95" title="Recenter GPS">
+                <button onclick="recenterRadarOnGps()" aria-label="موقعي / My location" class="w-11 h-11 bg-white/95 hover:bg-[#FFFBEB] border border-gray-200 text-gray-800 rounded-xl shadow-sm flex items-center justify-center transition-all active:scale-95" title="Recenter GPS">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
                 </button>
               </div>
@@ -713,6 +717,9 @@
                   </div>
                 </div>
 
+                <button type="button" onclick="toggleMapLayer('nav')" aria-label="تبديل طبقة الخريطة: فاتحة / داكنة / قمر صناعي" title="Map layer" class="absolute top-24 left-3 z-[400] w-11 h-11 bg-white/95 hover:bg-[#FFFBEB] border border-gray-200 text-gray-800 rounded-xl shadow-md flex items-center justify-center transition-all active:scale-95">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                </button>
                 <div class="absolute bottom-3 inset-x-3 z-[400]" id="ride-stage-btn-wrap">
                   <button onclick="advanceActiveTripStage()" id="ride-stage-btn" class="w-full min-h-[48px] py-3.5 bg-gradient-to-r from-brandGold via-brandGoldLight to-brandGold text-[#171717] font-black text-sm sm:text-base rounded-2xl shadow-xl active:scale-95 transition-all"></button>
                 </div>
@@ -1050,7 +1057,7 @@
       <div class="space-y-2 text-xs">
         <label for="dest-search-input" class="font-bold text-gray-700 block" data-i18n="dest_search_label">ابحث عن وجهة حقيقية:</label>
         <div class="flex gap-2">
-          <input type="text" id="dest-search-input" placeholder="مثال: المنصور، الكاظمية، مطار بغداد..." data-i18n-placeholder="dest_search_ph" class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-brandGold" oninput="debouncedDestSearch()">
+          <input type="text" id="dest-search-input" autocomplete="off" aria-label="ابحث عن وجهة في أي مكان بالعالم" placeholder="مثال: مطار، شارع أو مدينة في أي مكان بالعالم..." data-i18n-placeholder="dest_search_ph" class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-brandGold" oninput="debouncedDestSearch()">
           <button onclick="searchDestinationPlaces()" class="px-4 py-2 bg-brandGold text-[#171717] font-black rounded-xl" data-i18n="search_btn">بحث</button>
         </div>
         <div id="dest-search-results" class="space-y-1.5 max-h-52 overflow-y-auto custom-scrollbar"></div>
@@ -1294,7 +1301,7 @@
       waitingInterval: null,
       passengerRating: 5,
       gps: { lat: null, lng: null, heading: 0, accuracy: null, address: '', watchId: null, error: null, isSimulated: false, lastSentAt: 0, lastRevLat: null, lastRevLng: null },
-      maps: { radar: null, nav: null, tileMode: { radar: 'street', nav: 'street' }, layers: {}, markers: { radarCap: null, radarAcc: null, radarDest: null, surgeLayer: null, pendingLayer: null, navCap: null, navPickup: null, navDropoff: null, navRoute: null } },
+      maps: { radar: null, nav: null, tileMode: { radar: 'light', nav: 'light' }, layers: {}, markers: { radarCap: null, radarAcc: null, radarDest: null, surgeLayer: null, pendingLayer: null, navCap: null, navPickup: null, navDropoff: null, navRoute: null } },
       sse: { source: null, retryDelay: 2000, reconnectTimer: null, connected: false, hasConnectedOnce: false, lastEventId: null, seq: 0 },
       audioCtx: null,
       unreadNotifs: 0,
@@ -1315,7 +1322,7 @@
     const I18N = {
       ar: {
         boot_loading: 'جاري التحقق من الجلسة...',
-        brand_sub: 'بوابة السائقين والشركاء | العراق',
+        brand_sub: 'بوابة السائقين والشركاء | أينما كنت',
         auth_tab_login: 'تسجيل دخول الكابتن',
         auth_tab_register: 'التقديم ككابتن جديد',
         login_title: 'مرحباً بك في دَرْبي كابتن',
@@ -1434,7 +1441,7 @@
         dest_modal_sub: 'استقبل الطلبات المتجهة نحو وجهتك المحددة على الخادم',
         dest_current_state: 'الحالة الحالية:',
         dest_search_label: 'ابحث عن وجهة حقيقية:',
-        dest_search_ph: 'مثال: المنصور، الكاظمية، مطار بغداد...',
+        dest_search_ph: 'مثال: مطار، شارع أو مدينة في أي مكان بالعالم...',
         search_btn: 'بحث',
         dest_clear_btn: 'إلغاء الفلترة (استقبال جميع المناطق)',
         chat_live_sub: 'محادثة مباشرة ومشفرة عبر الخادم',
@@ -1522,7 +1529,7 @@
       },
       en: {
         boot_loading: 'Verifying session...',
-        brand_sub: 'Driver & Partner Portal | Iraq',
+        brand_sub: 'Driver & Partner Portal | Wherever you drive',
         auth_tab_login: 'Captain Sign In',
         auth_tab_register: 'Apply as Captain',
         login_title: 'Welcome to DARBI Captain',
@@ -1641,7 +1648,7 @@
         dest_modal_sub: 'Only receive trips heading toward your chosen destination',
         dest_current_state: 'Current Filter:',
         dest_search_label: 'Search destination:',
-        dest_search_ph: 'e.g. Mansour, Kadhimiya, Baghdad Airport...',
+        dest_search_ph: 'e.g. an airport, street or city anywhere in the world...',
         search_btn: 'Search',
         dest_clear_btn: 'Clear Filter (All Areas)',
         chat_live_sub: 'Encrypted live server chat',
@@ -2392,60 +2399,62 @@
     }
 
     // ================= GPS & LEAFLET REAL MAPS =================
-    function createTileLayer(mode) {
-      const lyrs = mode === 'satellite' ? 'y' : 'm';
-      const googleLayer = L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`, {
-        subdomains: ['0', '1', '2', '3'],
-        maxZoom: 20,
-        attribution: 'Google'
+    function createTileLayer(mode, mapElId) {
+      return DarbiMap.createTileLayer(mode, {
+        onFallback: () => DarbiMap.showNotice(document.getElementById(mapElId),
+          state.lang === 'en' ? 'Map layer unavailable — switched to OpenStreetMap.' : 'تعذر تحميل طبقة الخريطة، تم التبديل إلى OpenStreetMap.'),
+        onUnavailable: () => DarbiMap.showNotice(document.getElementById(mapElId),
+          state.lang === 'en' ? 'Map tiles unavailable. GPS and trip actions still work.' : 'تعذر تحميل بلاطات الخريطة. يبقى GPS وإجراءات الرحلة تعمل.')
       });
-      let errors = 0;
-      googleLayer.on('tileerror', () => {
-        errors++;
-        if (errors >= 4 && googleLayer._map) {
-          const mapRef = googleLayer._map;
-          mapRef.removeLayer(googleLayer);
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '&copy; OpenStreetMap'
-          }).addTo(mapRef);
-        }
-      });
-      return googleLayer;
     }
 
     function ensureRadarMap() {
-      if (state.maps.radar || typeof L === 'undefined') return;
+      if (state.maps.radar) return;
       const el = document.getElementById('captain-radar-map');
       if (!el) return;
-      const center = [state.gps.lat || 33.3152, state.gps.lng || 44.3661];
-      const map = L.map(el, { zoomControl: true }).setView(center, 13);
-      state.maps.layers.radar = createTileLayer(state.maps.tileMode.radar).addTo(map);
+      if (typeof L === 'undefined' || !window.DarbiMap) { DarbiMap?.showUnavailable(el); return; }
+      const hasGps = DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng);
+      const map = DarbiMap.createMap(el, {
+        center: hasGps ? [state.gps.lat, state.gps.lng] : DarbiMap.CONFIG.worldCenter,
+        zoom: hasGps ? 14 : DarbiMap.CONFIG.worldZoom,
+        zoomPosition: 'bottomleft'
+      });
+      state.maps.layers.radar = createTileLayer(state.maps.tileMode.radar, 'captain-radar-map').addTo(map);
       state.maps.markers.surgeLayer = L.layerGroup().addTo(map);
       state.maps.markers.pendingLayer = L.layerGroup().addTo(map);
       state.maps.radar = map;
     }
 
     function ensureNavMap() {
-      if (state.maps.nav || typeof L === 'undefined') return;
+      if (state.maps.nav) return;
       const el = document.getElementById('captain-nav-map');
       if (!el) return;
-      const center = [state.gps.lat || 33.3152, state.gps.lng || 44.3661];
-      const map = L.map(el, { zoomControl: true }).setView(center, 14);
-      state.maps.layers.nav = createTileLayer(state.maps.tileMode.nav).addTo(map);
+      if (typeof L === 'undefined' || !window.DarbiMap) { DarbiMap?.showUnavailable(el); return; }
+      const hasGps = DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng);
+      const map = DarbiMap.createMap(el, {
+        center: hasGps ? [state.gps.lat, state.gps.lng] : DarbiMap.CONFIG.worldCenter,
+        zoom: hasGps ? 14 : DarbiMap.CONFIG.worldZoom,
+        zoomPosition: 'bottomright'
+      });
+      state.maps.layers.nav = createTileLayer(state.maps.tileMode.nav, 'captain-nav-map').addTo(map);
+      DarbiMap.addLocateControl(map, {
+        position: 'bottomleft',
+        title: state.lang === 'en' ? 'My location' : 'موقعي',
+        onError: () => showToast(t('gps_waiting'), 'warning')
+      });
       state.maps.nav = map;
     }
 
     function toggleMapLayer(which) {
       const map = state.maps[which];
       if (!map) return;
-      state.maps.tileMode[which] = state.maps.tileMode[which] === 'street' ? 'satellite' : 'street';
+      state.maps.tileMode[which] = DarbiMap.nextMode(state.maps.tileMode[which]);
       if (state.maps.layers[which]) map.removeLayer(state.maps.layers[which]);
-      state.maps.layers[which] = createTileLayer(state.maps.tileMode[which]).addTo(map);
+      state.maps.layers[which] = createTileLayer(state.maps.tileMode[which], which === 'nav' ? 'captain-nav-map' : 'captain-radar-map').addTo(map);
     }
 
     function recenterRadarOnGps() {
-      if (!state.maps.radar || !state.gps.lat) {
+      if (!state.maps.radar || !DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng)) {
         showToast(t('gps_waiting'), 'warning');
         return;
       }
@@ -2453,12 +2462,7 @@
     }
 
     function makeCaptainIcon(heading = 0) {
-      return L.divIcon({
-        className: '',
-        html: `<div class="captain-marker-arrow" style="transform: rotate(${Math.round(heading || 0)}deg)">▲</div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 17]
-      });
+      return DarbiMap.captainIcon(heading, { size: 38 });
     }
 
     function startGpsWatch() {
@@ -2579,7 +2583,7 @@
     }
 
     function updateMapCaptainMarkers() {
-      if (!state.gps.lat) return;
+      if (!DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng)) return;
       ensureRadarMap();
       const ll = [state.gps.lat, state.gps.lng];
       if (state.maps.radar) {
@@ -2640,7 +2644,7 @@
         if (mult > 1 && (!maxZone || mult > Number(maxZone.surge_multiplier))) maxZone = z;
         const lat = Number(z.center_lat || z.lat);
         const lng = Number(z.center_lng || z.lng);
-        if (!lat || !lng || mult <= 1) return;
+        if (!DarbiMap.isValidLatLng(lat, lng) || mult <= 1) return;
         const radiusMeters = Number(z.radius_km || 2.0) * 1000;
         L.circle([lat, lng], {
           radius: radiusMeters,
@@ -2674,9 +2678,7 @@
       (state.pendingTrips || []).forEach(trip => {
         const ll = tripPickupLatLng(trip);
         if (!ll) return;
-        const m = L.circleMarker(ll, {
-          radius: 8, color: '#FFFFFF', weight: 2, fillColor: '#10B981', fillOpacity: 1
-        }).addTo(layer);
+        const m = L.marker(ll, { icon: DarbiMap.pinIcon('pickup', 'A', { size: 30 }) }).addTo(layer);
         m.bindTooltip(`${escapeHtml(tripPickupAddr(trip))} (${fmtIQD(trip.estimated_fare)})`);
         m.on('click', () => openIncomingOfferModal(trip));
       });
@@ -2783,7 +2785,7 @@
       document.getElementById('dest-mode-label').textContent = destOn && destLbl ? destLbl : t('dest_mode_btn');
       document.getElementById('dest-state-pill').textContent = destOn && destLbl
         ? destLbl
-        : (state.lang === 'en' ? 'All Areas (Off)' : 'كل بغداد (غير مفعّل)');
+        : (state.lang === 'en' ? 'All Areas (Off)' : 'كل المناطق (غير مفعّل)');
 
       updateOnlineUi();
       updateAutoAcceptUi();
@@ -2827,7 +2829,7 @@
 
     async function toggleCaptainStatus() {
       const nextOnline = !state.isOnline;
-      if (nextOnline && (!state.gps.lat || state.gps.error)) {
+      if (nextOnline && (!DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng) || state.gps.error)) {
         document.getElementById('gps-alert-banner').classList.remove('hidden');
         showToast(t('gps_block_online'), 'error');
         startGpsWatch();
@@ -2877,13 +2879,17 @@
       const q = document.getElementById('dest-search-input').value.trim();
       const box = document.getElementById('dest-search-results');
       if (q.length < 2) { box.innerHTML = ''; return; }
+      box.innerHTML = `<div class="darbi-search-state" role="status">${escapeHtml(state.lang === 'en' ? 'Searching worldwide…' : 'جاري البحث في كل العالم…')}</div>`;
       const params = new URLSearchParams({ q });
-      if (state.gps.lat) { params.set('lat', state.gps.lat); params.set('lng', state.gps.lng); }
+      if (DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng)) { params.set('lat', state.gps.lat); params.set('lng', state.gps.lng); }
       const { ok, json } = await apiFetch(`/maps/search?${params.toString()}`);
-      const items = (ok && Array.isArray(json.data?.results)) ? json.data.results : (ok && Array.isArray(json.data) ? json.data : []);
+      const items = ((ok && Array.isArray(json.data?.results)) ? json.data.results : (ok && Array.isArray(json.data) ? json.data : []))
+        .filter(item => DarbiMap.isValidLatLng(item.lat, item.lng ?? item.lon));
       state.destSearchResults = items;
       if (!items.length) {
-        box.innerHTML = `<p class="text-gray-500 p-2 text-center">${escapeHtml(t('no_data_yet'))}</p>`;
+        box.innerHTML = `<div class="darbi-search-state" role="alert">${escapeHtml(ok
+          ? (state.lang === 'en' ? 'No matching places anywhere' : 'لا توجد نتائج مطابقة في أي مكان')
+          : (state.lang === 'en' ? 'Search unavailable right now — try again.' : 'تعذر البحث حالياً — حاول مجدداً.'))}</div>`;
         return;
       }
       box.innerHTML = items.map((item, idx) => `
@@ -2911,9 +2917,10 @@
       if (json.data) state.captain = json.data;
       closeModal('destination-mode-modal');
       renderDashboard();
-      if (state.maps.radar && place.lat && place.lng) {
+      if (state.maps.radar && DarbiMap.isValidLatLng(place.lat, place.lng)) {
         if (state.maps.markers.radarDest) state.maps.radar.removeLayer(state.maps.markers.radarDest);
-        state.maps.markers.radarDest = L.marker([place.lat, place.lng]).addTo(state.maps.radar).bindPopup(escapeHtml(place.label)).openPopup();
+        state.maps.markers.radarDest = L.marker([place.lat, place.lng], { icon: DarbiMap.pinIcon('place', '◎') }).addTo(state.maps.radar).bindPopup(escapeHtml(place.label)).openPopup();
+        state.maps.radar.flyTo([place.lat, place.lng], Math.max(state.maps.radar.getZoom(), 13), { duration: 0.8 });
       }
       refreshPendingTrips();
       showToast(json.message || 'Destination filter active', 'success');
@@ -3323,7 +3330,7 @@
       const pCoords = tripPickupLatLng(trip);
       const dCoords = tripDropoffLatLng(trip);
       const targetCoords = toDropoff ? dCoords : pCoords;
-      const originCoords = (state.gps.lat && state.gps.lng)
+      const originCoords = DarbiMap.isValidLatLng(state.gps.lat, state.gps.lng)
         ? [state.gps.lat, state.gps.lng]
         : (toDropoff ? pCoords : pCoords);
 
@@ -3337,14 +3344,14 @@
 
       if (pCoords) {
         if (!state.maps.markers.navPickup) {
-          state.maps.markers.navPickup = L.circleMarker(pCoords, { radius: 9, color: '#FFFFFF', weight: 2, fillColor: '#10B981', fillOpacity: 1 }).addTo(map);
+          state.maps.markers.navPickup = L.marker(pCoords, { icon: DarbiMap.pinIcon('pickup', 'A') }).addTo(map);
         } else {
           state.maps.markers.navPickup.setLatLng(pCoords);
         }
       }
       if (dCoords) {
         if (!state.maps.markers.navDropoff) {
-          state.maps.markers.navDropoff = L.circleMarker(dCoords, { radius: 9, color: '#171717', weight: 2, fillColor: '#E9B832', fillOpacity: 1 }).addTo(map);
+          state.maps.markers.navDropoff = L.marker(dCoords, { icon: DarbiMap.pinIcon('dropoff', 'B') }).addTo(map);
         } else {
           state.maps.markers.navDropoff.setLatLng(dCoords);
         }
@@ -3370,8 +3377,8 @@
           }
         }
         if (state.maps.markers.navRoute) map.removeLayer(state.maps.markers.navRoute);
-        state.maps.markers.navRoute = L.polyline(coords, { color: '#D97706', weight: 5, opacity: 0.9 }).addTo(map);
-        map.fitBounds(state.maps.markers.navRoute.getBounds(), { padding: [55, 55] });
+        state.maps.markers.navRoute = DarbiMap.drawRoute(map, coords);
+        DarbiMap.fitPoints(map, coords, { padding: [55, 55] });
       }
     }
 

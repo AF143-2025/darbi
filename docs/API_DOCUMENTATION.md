@@ -29,14 +29,22 @@
   ```
 - **العملة:** الدينار العراقي (`IQD`) — مع تقريب تلقائي لأقرب `250 IQD`.
 - **أرقام الهواتف:** التنسيق العراقي E.164 (`+9647XXXXXXXX`).
+- **الإحداثيات عالمية:** `lat` ‏-90..90 و`lng` ‏-180..180 في كل الواجهات؛
+  تُرفض القيم غير الرقمية/NaN/infinity بـ`422 INVALID_COORDINATES`.
+  منطقة الخدمة عالمية افتراضياً (`DARBI_SERVICE_AREA=global`)؛ إن قيّدها
+  المشغّل بـ`bbox:min_lat,min_lng,max_lat,max_lng` تُرفض طلبات الخدمة
+  (تكسي/طلبات/طرود وتقديراتها) خارجها بـ`422 OUTSIDE_SERVICE_AREA`.
 
 ---
 
 ## 2. الواجهات العامة والخرائط والبث المباشر (Public, Maps & SSE)
 
 - `GET /api/v1/health` -> فحص صحة الخادم وقاعدة البيانات.
-- `GET /api/v1/config/public` -> الإعدادات العامة، فئات المركبات، مناطق بغداد ومضاعفات الذروة، وحالات الرحلة.
-- `GET /api/v1/maps/search?q=<query>&lat=<lat>&lng=<lng>` -> بحث الأماكن المخبأ (Google Places إذا توفر `GOOGLE_MAPS_API_KEY`، وإلا Nominatim / Photon).
+- `GET /api/v1/config/public` -> الإعدادات العامة، فئات المركبات، مناطق الذروة، حالات الرحلة، و`service_area` (`{mode: global|bbox, bbox}`).
+- `GET /api/v1/maps/search?q=<query>&lat=<lat>&lng=<lng>` -> بحث أماكن **عالمي** مخبأ
+  (Google Places إذا توفر `GOOGLE_MAPS_API_KEY`، وإلا Nominatim / Photon)؛
+  `lat`/`lng` اختياريان معاً كانحياز للموقع لا قيداً، ولا قيد بلد إلا إن ضبط
+  المشغّل `DARBI_MAP_COUNTRY_CODES`. لغة النتائج من `DARBI_MAP_LANGUAGE`.
 - `GET /api/v1/maps/reverse?lat=<lat>&lng=<lng>` -> تحويل الإحداثيات إلى عنوان عربي/إنجليزي.
 - `POST /api/v1/maps/route` `{pickup_lat, pickup_lng, dropoff_lat, dropoff_lng}` -> `{distance_km, duration_min, geometry, route_source}` (`google_routes`, `osrm`, أو `fallback_estimate`).
 - `GET /api/v1/events/stream?ticket=<TICKET>` بعد `POST /api/v1/events/ticket` (يدعم `Last-Event-ID`):

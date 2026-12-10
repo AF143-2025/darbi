@@ -6,7 +6,7 @@ import sqlite3
 from datetime import timedelta
 from typing import Any
 
-from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS, is_production
+from ..config import OTP_MAX_ATTEMPTS, OTP_RATE_LIMIT_MAX, OTP_RATE_LIMIT_WINDOW_SECONDS, OTP_TTL_SECONDS, is_production, service_area_bbox
 from ..db import get_setting, log_audit, write_tx
 from ..events import BROKER, TICKET_MANAGER
 from ..http_utils import ApiError, extract_bearer_token, ok, parse_int, require_auth, validate_document_url
@@ -44,7 +44,11 @@ def handle_health(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
 def handle_public_config(conn: sqlite3.Connection) -> tuple[int, dict[str, Any]]:
     cats = conn.execute("SELECT * FROM vehicle_categories WHERE is_active = 1 ORDER BY sort_order, id").fetchall()
     zones = conn.execute("SELECT id, name_ar, name_en, center_lat, center_lng, radius_km, surge_multiplier FROM zones WHERE is_active = 1 ORDER BY id").fetchall()
+    bbox = service_area_bbox()
     return ok({
+        # Global by default; bbox is [min_lat, min_lng, max_lat, max_lng]
+        # only when the operator restricted DARBI_SERVICE_AREA.
+        "service_area": {"mode": "global" if bbox is None else "bbox", "bbox": list(bbox) if bbox else None},
         "app_name": get_setting(conn, "app_name", "DARBI | دَرْبي"),
         "support_phone": get_setting(conn, "support_phone", "+9647800000000"),
         "currency": get_setting(conn, "currency", "IQD"),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -109,10 +109,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           width: 150,
                           height: 150,
                           decoration: BoxDecoration(
-                            color: color.withOpacity(0.12),
+                            color: color.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: color.withOpacity(0.4),
+                              color: color.withValues(alpha: 0.4),
                               width: 2,
                             ),
                           ),

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/localization/app_localizations.dart';
@@ -431,7 +431,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.charcoalBlack.withOpacity(0.88),
+                          color: AppColors.charcoalBlack.withValues(alpha: 0.88),
                           shape: BoxShape.circle,
                           border: Border.all(color: AppColors.charcoalBorder),
                         ),
@@ -443,7 +443,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: AppColors.charcoalBlack.withOpacity(0.88),
+                      color: AppColors.charcoalBlack.withValues(alpha: 0.88),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: AppColors.charcoalBorder),
                     ),
@@ -526,9 +526,9 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: AppColors.warning.withOpacity(0.14),
+                            color: AppColors.warning.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.warning.withOpacity(0.4)),
+                            border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
                           ),
                           child: Row(
                             children: [
@@ -566,7 +566,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                           margin: const EdgeInsets.only(bottom: 14),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.primaryGold.withOpacity(0.14),
+                            color: AppColors.primaryGold.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: AppColors.primaryGold),
                           ),
@@ -704,7 +704,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppColors.error.withOpacity(0.14),
+                            color: AppColors.error.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
@@ -773,7 +773,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                                       height: 44,
                                       decoration: BoxDecoration(
                                         color: isSelected
-                                            ? AppColors.primaryGold.withOpacity(0.15)
+                                            ? AppColors.primaryGold.withValues(alpha: 0.15)
                                             : AppColors.charcoalDark,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -824,7 +824,7 @@ class _TaxiBookingScreenState extends ConsumerState<TaxiBookingScreen> {
                                                   padding: const EdgeInsets.symmetric(
                                                       horizontal: 5, vertical: 2),
                                                   decoration: BoxDecoration(
-                                                    color: AppColors.warning.withOpacity(0.2),
+                                                    color: AppColors.warning.withValues(alpha: 0.2),
                                                     borderRadius: BorderRadius.circular(6),
                                                   ),
                                                   child: Text(
