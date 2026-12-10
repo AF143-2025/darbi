@@ -1,0 +1,8 @@
+.git
+**/__pycache__
+*.db
+*.db-*
+darbi_server/.otp_secret
+backups/
+tests/screenshots/
+.env
